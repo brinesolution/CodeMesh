@@ -1,11 +1,367 @@
 [
-  {"id":"held-conv-01","prompt":"Help me write a gentle reminder to return borrowed library books.","expected":"conversation"},
-  {"id":"held-conv-02","prompt":"Give a neutral summary of why communities hold local festivals.","expected":"conversation"},
-  {"id":"held-conv-03","prompt":"Suggest three ways to welcome a new teammate joining remotely.","expected":"conversation"},
-  {"id":"held-stem-01","prompt":"Why does a straight straw look bent when placed in water?","expected":"stem"},
-  {"id":"held-stem-02","prompt":"What type of rock forms when lava cools quickly at Earth's surface?","expected":"stem"},
-  {"id":"held-stem-03","prompt":"How does the Moon's apparent shape change during its orbit around Earth?","expected":"stem"},
-  {"id":"held-code-01","prompt":"Write a Go function that removes duplicate strings from a slice.","expected":"coding"},
-  {"id":"held-code-02","prompt":"Create a JavaScript function that converts Celsius temperatures to Fahrenheit.","expected":"coding"},
-  {"id":"held-code-03","prompt":"Show a PostgreSQL query that lists customers with no orders.","expected":"coding"}
+  {
+    "id": "held-conv-01",
+    "prompt": "Help me write a gentle reminder to return borrowed library books.",
+    "expected": "conversation"
+  },
+  {
+    "id": "held-conv-02",
+    "prompt": "Give a neutral summary of why communities hold local festivals.",
+    "expected": "conversation"
+  },
+  {
+    "id": "held-conv-03",
+    "prompt": "Suggest three ways to welcome a new teammate joining remotely.",
+    "expected": "conversation"
+  },
+  {
+    "id": "held-stem-01",
+    "prompt": "Why does a straight straw look bent when placed in water?",
+    "expected": "stem"
+  },
+  {
+    "id": "held-stem-02",
+    "prompt": "What type of rock forms when lava cools quickly at Earth's surface?",
+    "expected": "stem"
+  },
+  {
+    "id": "held-stem-03",
+    "prompt": "How does the Moon's apparent shape change during its orbit around Earth?",
+    "expected": "stem"
+  },
+  {
+    "id": "held-code-01",
+    "prompt": "Write a Go function that removes duplicate strings from a slice.",
+    "expected": "coding"
+  },
+  {
+    "id": "held-code-02",
+    "prompt": "Create a JavaScript function that converts Celsius temperatures to Fahrenheit.",
+    "expected": "coding"
+  },
+  {
+    "id": "held-code-03",
+    "prompt": "Show a PostgreSQL query that lists customers with no orders.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-conversation-b01",
+    "prompt": "what should i cook tonight with rice, eggs and spinach",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b02",
+    "prompt": "Write a birthday wish for my grandmother who loves gardening.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b03",
+    "prompt": "Is it rude to leave a party early without saying goodbye?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b04",
+    "prompt": "My roommate never washes the dishes. How should I bring it up?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b05",
+    "prompt": "Plan a three-day trip to Jaipur for a family with two kids.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b06",
+    "prompt": "Who wrote Pride and Prejudice, and why is it still popular?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b07",
+    "prompt": "Give me interview tips for a hotel receptionist job.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b08",
+    "prompt": "Translate \"good morning, how did you sleep?\" into Spanish.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b09",
+    "prompt": "What was the main cause of the First World War?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b10",
+    "prompt": "Write a short poem about monsoon rain.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b11",
+    "prompt": "Can you proofread this: Their going to the market tommorow.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b12",
+    "prompt": "What are some good ways to save money as a student?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b13",
+    "prompt": "Suggest a name for my bakery that sounds warm and old-fashioned.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b14",
+    "prompt": "How do I apologise to a friend I let down?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b15",
+    "prompt": "I feel nervous before speaking in public. Any advice?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b16",
+    "prompt": "Summarise the plot of Romeo and Juliet in three sentences.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b17",
+    "prompt": "What's the etiquette for tipping in the United States?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b18",
+    "prompt": "Write a cover letter for a marketing internship.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b19",
+    "prompt": "Which is better for a beginner, the guitar or the piano?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b20",
+    "prompt": "Explain what inflation means for an ordinary family.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b21",
+    "prompt": "Draft a text telling my landlord the kitchen tap is leaking.",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b22",
+    "prompt": "What is the function of a mayor in a city government?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-conversation-b23",
+    "prompt": "How should I class up a plain black dress for an evening event?",
+    "expected": "conversation"
+  },
+  {
+    "id": "heldout-stem-b01",
+    "prompt": "If I drive at 65 km/h for two and a half hours, how far do I go?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b02",
+    "prompt": "Why do ships float even though steel sinks?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b03",
+    "prompt": "What is 18% of 4500?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b04",
+    "prompt": "How does a vaccine train the immune system?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b05",
+    "prompt": "Balance the equation: H2 + O2 -> H2O",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b06",
+    "prompt": "The sum of two numbers is 30 and their difference is 4. What are they?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b07",
+    "prompt": "Find the median of 3, 8, 1, 9 and 4.",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b08",
+    "prompt": "What happens to a star when it runs out of hydrogen?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b09",
+    "prompt": "How many ways can I arrange 5 books on a shelf?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b10",
+    "prompt": "What is the difference between DNA and RNA?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b11",
+    "prompt": "Differentiate sin(x) times x squared.",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b12",
+    "prompt": "A ladder 10 m long leans against a wall with its foot 6 m away. How high does it reach?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b13",
+    "prompt": "Why does ice float on water?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b14",
+    "prompt": "Convert 98.6 degrees Fahrenheit to Celsius.",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b15",
+    "prompt": "How much current does a 60 W bulb draw from a 230 V supply?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b16",
+    "prompt": "What causes tides in the ocean?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b17",
+    "prompt": "Is 221 a prime number?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b18",
+    "prompt": "What is the half-life of carbon-14 used for?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b19",
+    "prompt": "Simplify (2x + 3)(x - 4).",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-stem-b20",
+    "prompt": "How do plants make their own food?",
+    "expected": "stem"
+  },
+  {
+    "id": "heldout-coding-b01",
+    "prompt": "my javascript array.map returns undefined, what am i doing wrong",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b02",
+    "prompt": "Write a Rust program that counts words in a text file.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b03",
+    "prompt": "How do I undo my last git commit without losing changes?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b04",
+    "prompt": "What is the difference between a process and a thread in an operating system?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b05",
+    "prompt": "Center a div horizontally and vertically.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b06",
+    "prompt": "TypeError: cannot read properties of null (reading 'addEventListener')",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b07",
+    "prompt": "Give me a regex that matches Indian phone numbers.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b08",
+    "prompt": "How do I connect a Node.js app to MongoDB?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b09",
+    "prompt": "Explain what a closure is with an example.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b10",
+    "prompt": "Why is my Docker container exiting immediately?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b11",
+    "prompt": "What does O(n log n) mean?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b12",
+    "prompt": "Convert this for loop into a list comprehension: for x in a: b.append(x*2)",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b13",
+    "prompt": "How do I read a CSV file in pandas and drop empty rows?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b14",
+    "prompt": "Write a Kotlin data class for a customer.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b15",
+    "prompt": "What's the difference between let, const and var?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b16",
+    "prompt": "My C program segfaults when I free the pointer twice. Why?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b17",
+    "prompt": "How do I make an HTTP POST request with curl?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b18",
+    "prompt": "When should I use inheritance instead of composition?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b19",
+    "prompt": "Write a Dockerfile for a Flask app.",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b20",
+    "prompt": "How does a hash table handle collisions?",
+    "expected": "coding"
+  },
+  {
+    "id": "heldout-coding-b21",
+    "prompt": "Create a table in MySQL with an auto-increment id.",
+    "expected": "coding"
+  }
 ]
