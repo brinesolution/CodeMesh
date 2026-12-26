@@ -8,6 +8,7 @@ from app.config import Settings, get_settings
 from app.context.intelligence import ContextIntelligence
 from app.context.settings import ContextSettingsService
 from app.context_mesh.service import ContextMeshService
+from app.core.local_access import LocalAccessMiddleware
 from app.core.orchestrator import Orchestrator
 from app.logging_config import configure_logging
 from app.models.assignments import ModelAssignments
@@ -15,6 +16,10 @@ from app.models.ollama_client import OllamaClient
 from app.models.registry import build_model_registry
 from app.persistence.repository import ChatRepository
 from app.routing.service import RouterService
+
+
+def _names(value: str) -> list[str]:
+    return [name.strip() for name in value.split(",") if name.strip()]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -58,12 +63,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.context_intelligence = context_intelligence
     app.state.orchestrator = orchestrator
     app.state.context_mesh = context_mesh
+    origins = _names(runtime_settings.allowed_origins)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+        allow_origins=origins,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+    )
+    # Added last, so it runs first.
+    app.add_middleware(
+        LocalAccessMiddleware, hosts=_names(runtime_settings.allowed_hosts), origins=origins
     )
     app.include_router(api_router)
     return app

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     )
 
     environment: str = "development"
+    # Comma-separated. The API has no login, so only this computer and the CodeMesh page may use it.
+    allowed_hosts: str = "127.0.0.1,localhost,[::1]"
+    allowed_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
     ollama_url: str = "http://127.0.0.1:11434"
     router_model: str = "qwen3:0.6b"
     chat_model: str = "smollm2:1.7b"

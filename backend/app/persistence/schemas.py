@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,7 +20,7 @@ class MessageView(BaseModel):
 
 
 class SessionCreate(BaseModel):
-    preferred_mode: str = Field(default="auto", max_length=30)
+    preferred_mode: Literal["auto", "conversation", "stem", "coding"] = "auto"
     title: str = Field(default="New chat", max_length=200)
 
 

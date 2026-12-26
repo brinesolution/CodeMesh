@@ -153,3 +153,10 @@ def test_prompt_limit_comes_from_settings_not_a_hardcoded_schema_cap(tmp_path) -
     assert over_setting.status_code == 200
     assert "INPUT_TOO_LONG" in over_setting.text
     assert over_ceiling.status_code == 422
+
+
+def test_a_chat_can_only_be_created_with_a_mode_that_exists(tmp_path) -> None:
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'modes.db'}"))
+    with TestClient(app) as client:
+        assert client.post("/api/v1/sessions", json={"preferred_mode": "poetry"}).status_code == 422
+        assert client.post("/api/v1/sessions", json={"preferred_mode": "stem"}).status_code == 200

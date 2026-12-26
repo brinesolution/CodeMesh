@@ -1,6 +1,7 @@
 """Shared fakes. A test asks for ``chat_app`` and scripts what the fake local models return."""
 
 import asyncio
+import os
 from collections.abc import Callable
 
 import pytest
@@ -11,6 +12,13 @@ from app.models.gateway import GenerationOptions, GenerationResult, RuntimeHealt
 from app.models.registry import build_model_registry
 from app.persistence.repository import ChatRepository
 from app.routing.service import RouterService
+
+# Importing app.main builds the default app. Keep it away from the real chats, and let FastAPI's
+# TestClient (host "testserver") through the local-only check.
+os.environ["CODEMESH_DATABASE_URL"] = (
+    "sqlite:///file:codemesh-tests?mode=memory&cache=shared&uri=true"
+)
+os.environ["CODEMESH_ALLOWED_HOSTS"] = "testserver"
 
 
 class FakeGateway:
