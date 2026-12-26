@@ -376,7 +376,9 @@ class Orchestrator:
                 )
                 if repaired:
                     revalidated = self._validate(route, message, repaired)
-                    if revalidated.status != "invalid":
+                    # Only a rewrite that demonstrably passes the same check may replace what the
+                    # user already read; "nothing to check" is not a pass.
+                    if revalidated.status == "valid":
                         answer = repaired
                         validation = ValidationResult(
                             revalidated.kind,
@@ -796,6 +798,11 @@ class Orchestrator:
 
         Returns the corrected answer, or None when the retry fails or produces nothing.
         """
+        fix = (
+            "Put the full corrected code in a single fenced block."
+            if validation.kind == "python_syntax"
+            else "Recalculate every step and correct anything that depends on the mistake."
+        )
         messages = [
             *prompt_messages,
             {"role": "assistant", "content": answer},
@@ -803,8 +810,7 @@ class Orchestrator:
                 "role": "user",
                 "content": (
                     f"Your previous answer failed an automatic check: {validation.detail} "
-                    "Reply with the complete corrected answer, keeping the same format, and "
-                    "put the full corrected code in a single fenced block."
+                    f"Reply with the complete corrected answer, keeping the same format. {fix}"
                 ),
             },
         ]
