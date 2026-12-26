@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 from app.config import Settings
 from app.context.extraction import historical_project_changes
@@ -73,6 +74,7 @@ class Orchestrator:
             gateway,
             protected_models=lambda: {self.models.get_model("router").model},
             unload_previous=settings.unload_previous_specialist,
+            min_free_ram_percent=settings.min_free_ram_percent,
         )
         self.context = ContextManager(
             repository,
@@ -84,6 +86,7 @@ class Orchestrator:
         self._rebuilding: set[str] = set()
         self._maintenance_tasks: dict[str, asyncio.Task[dict[str, object]]] = {}
         self._maintenance_locks: dict[str, asyncio.Lock] = {}
+        self._memory_release: asyncio.Task[None] | None = None
 
     def ensure_session(self, session_id: str | None, mode: str) -> str:
         if session_id and self.repository.get_session(session_id, include_messages=False):
@@ -91,7 +94,9 @@ class Orchestrator:
         return self.repository.create_session(preferred_mode=mode).id
 
     async def shutdown(self) -> None:
-        tasks = list(self._maintenance_tasks.values())
+        tasks: list[asyncio.Task[Any]] = list(self._maintenance_tasks.values())
+        if self._memory_release is not None:
+            tasks.append(self._memory_release)
         for task in tasks:
             task.cancel()
         if tasks:
@@ -242,6 +247,21 @@ class Orchestrator:
             await turn.aclose()
             for claimed_id in claimed:
                 self._active_streams.discard(claimed_id)
+            self._queue_memory_release()
+
+    def _queue_memory_release(self) -> None:
+        """After the turn and its maintenance, unload idle models if RAM is running short."""
+        if self.settings.min_free_ram_percent <= 0:
+            return
+        if self._memory_release is not None and not self._memory_release.done():
+            return
+
+        async def worker() -> None:
+            while self._maintenance_tasks:  # these calls still need the router model
+                await asyncio.wait(list(self._maintenance_tasks.values()))
+            await self.lifecycle.release_memory(busy=lambda: bool(self._active_streams))
+
+        self._memory_release = asyncio.create_task(worker(), name="codemesh-memory-release")
 
     async def _claim_session(self, session_id: str) -> bool:
         """Claim the session for one in-flight answer; wait briefly for a winding-down one."""

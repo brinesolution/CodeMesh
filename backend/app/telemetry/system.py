@@ -36,6 +36,11 @@ def _gpu_snapshot() -> dict[str, object | None]:
         }
 
 
+def free_ram_percent() -> float:
+    memory = psutil.virtual_memory()
+    return 100 * memory.available / memory.total
+
+
 def system_snapshot(
     active_model: str | None = None, ollama_reachable: bool | None = None
 ) -> dict[str, object | None]:

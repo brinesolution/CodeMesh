@@ -18,7 +18,6 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    environment: str = "development"
     # Comma-separated. The API has no login, so only this computer and the CodeMesh page may use it.
     allowed_hosts: str = "127.0.0.1,localhost,[::1]"
     allowed_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
@@ -54,6 +53,10 @@ class Settings(BaseSettings):
     # what does not fit, and right after an unload it waits about 5 s for the memory to clear: on an
     # 8 GB GPU a switch took 6.3 s with it and 0.1-1.7 s without while two specialists fit.
     unload_previous_specialist: bool = False
+    # After an answer, unload idle models while less RAM than this is free; 0 turns it off. Ollama
+    # keeps past prompts of every loaded model in RAM (up to 8 GB each): 30 turns with three models
+    # filled a 16 GB computer, and unloading them freed 8 GB.
+    min_free_ram_percent: float = Field(default=12.0, ge=0, le=90)
     # One bounded retry that asks the specialist to fix deterministic validation failures.
     auto_repair_enabled: bool = True
     # Seconds of silence (cold model load, long routing) before the stream emits a heartbeat.

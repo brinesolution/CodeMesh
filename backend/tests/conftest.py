@@ -21,6 +21,8 @@ os.environ["CODEMESH_DATABASE_URL"] = (
 os.environ["CODEMESH_ALLOWED_HOSTS"] = "testserver"
 # No test may talk to a real Ollama that happens to run on this computer.
 os.environ["CODEMESH_WARM_ROUTER_ON_STARTUP"] = "false"
+# How much RAM is free on this computer must not decide what a test sees.
+os.environ["CODEMESH_MIN_FREE_RAM_PERCENT"] = "0"
 
 
 class FakeGateway:
