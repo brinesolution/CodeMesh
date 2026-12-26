@@ -70,7 +70,9 @@ class Orchestrator:
         # The router stays resident; never unload it as a "previous specialist" even when the
         # user assigns the same model to the router and a specialist.
         self.lifecycle = ModelLifecycle(
-            gateway, protected_models=lambda: {self.models.get_model("router").model}
+            gateway,
+            protected_models=lambda: {self.models.get_model("router").model},
+            unload_previous=settings.unload_previous_specialist,
         )
         self.context = ContextManager(
             repository,
@@ -373,7 +375,7 @@ class Orchestrator:
                 "type": "status",
                 "data": {"state": "model_loading", "model": expert_model.model},
             }
-            model_switch_latency = await self.lifecycle.prepare_specialist(expert_model.model)
+            await self.lifecycle.prepare_specialist(expert_model.model)
             context_package, prompt_messages = self._build_prompt(
                 session_id,
                 expert,
@@ -409,11 +411,11 @@ class Orchestrator:
                 "route_confidence": route.confidence,
                 "context_analysis_latency_ms": context_latency,
             }
-            yield {"type": "status", "data": {"state": "generating"}}
             generation_timer = Stopwatch()
             streaming_route, streaming_model = route, expert_model.model
             think = ThinkFilter()
             thinking_shown = truncated = False
+            load_duration_ns: int | None = None
             async for chunk in self.gateway.stream(
                 model=expert_model.model,
                 messages=prompt_messages,
@@ -424,12 +426,14 @@ class Orchestrator:
                     yield {"type": "status", "data": {"state": "thinking"}}
                 visible = think.feed(chunk.text) if chunk.text else ""
                 if visible:
-                    if thinking_shown and not parts:
+                    if not parts:
+                        # Only now: until the first word the model may still be loading.
                         yield {"type": "status", "data": {"state": "generating"}}
                     parts.append(visible)
                     yield {"type": "token", "data": {"text": visible}}
                 if chunk.done:
                     truncated = chunk.done_reason == "length"
+                    load_duration_ns = chunk.load_duration_ns
                     break
             trailing = think.flush()
             if trailing:
@@ -530,7 +534,7 @@ class Orchestrator:
             health = await self.gateway.health()
             metrics = {
                 "route_latency_ms": route.latency_ms,
-                "model_switch_latency_ms": model_switch_latency,
+                "model_switch_latency_ms": round((load_duration_ns or 0) / 1_000_000, 2),
                 "generation_latency_ms": generation_latency,
                 "specialist_generation_latency_ms": generation_latency,
                 "routing_context_latency_ms": (route.latency_ms or 0)

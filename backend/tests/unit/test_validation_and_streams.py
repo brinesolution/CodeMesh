@@ -102,7 +102,9 @@ class _Gateway:
 
 async def test_lifecycle_never_unloads_the_router_model() -> None:
     gateway = _Gateway()
-    lifecycle = ModelLifecycle(gateway, protected_models=lambda: {"qwen3:1.7b"})
+    lifecycle = ModelLifecycle(
+        gateway, protected_models=lambda: {"qwen3:1.7b"}, unload_previous=True
+    )
 
     await lifecycle.prepare_specialist("qwen3:1.7b")  # router model doubling as a specialist
     await lifecycle.prepare_specialist("qwen2.5-coder:3b")

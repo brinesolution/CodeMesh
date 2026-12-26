@@ -20,7 +20,7 @@ class StreamingFakeGateway:
     async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         yield StreamChunk(text="```python\nprint('hi')\n", done=False)
         yield StreamChunk(text="```", done=False)
-        yield StreamChunk(done=True)
+        yield StreamChunk(done=True, load_duration_ns=6_300_000_000)
 
     async def health(self):
         return RuntimeHealth(True)
@@ -66,7 +66,7 @@ def test_manual_chat_stream_emits_contract_and_persists(tmp_path) -> None:
         "done",
     ]
     assert events[-1]["data"]["message"].startswith("```python")
-    assert events[-2]["data"]["model_switch_latency_ms"] == 0.0
+    assert events[-2]["data"]["model_switch_latency_ms"] == 6300.0
     session_id = events[0]["data"]["session_id"]
     loaded = repository.get_session(session_id)
     assert loaded is not None

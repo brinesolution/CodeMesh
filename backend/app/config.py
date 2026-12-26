@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # 22 maths and physics questions: 22/22 correct either way, first word 0.1 s against 6-10 s.
     # Router and context calls never think.
     specialist_thinking: Literal["off", "auto"] = "off"
+    # Unload the previous specialist before the next one loads. Off, because Ollama already evicts
+    # what does not fit, and right after an unload it waits about 5 s for the memory to clear: on an
+    # 8 GB GPU a switch took 6.3 s with it and 0.1-1.7 s without while two specialists fit.
+    unload_previous_specialist: bool = False
     # One bounded retry that asks the specialist to fix deterministic validation failures.
     auto_repair_enabled: bool = True
     # Seconds of silence (cold model load, long routing) before the stream emits a heartbeat.
