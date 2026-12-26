@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -93,7 +94,7 @@ class ContextMeshService:
             latest_maintenance=self._maintenance(
                 maintenance_runs[-1] if maintenance_runs else None
             ),
-            timeline=self._timeline(messages, memory_events, runs, state),
+            timeline=self._timeline(messages, memory_events, runs, maintenance_runs, state),
             storage=self._storage(
                 session,
                 context_row,
@@ -126,7 +127,7 @@ class ContextMeshService:
             text=state.summary,
             through_message_id=state.summary_through_message_id,
             model=state.last_summary_model,
-            updated_at=self._updated_at(state.updated_at),
+            updated_at=self._updated_at(state.updated_at) if state.summary else None,
             message_count=self.repository.count_messages(
                 session_id, through_id=state.summary_through_message_id or -1
             ),
@@ -320,6 +321,7 @@ class ContextMeshService:
         messages: list[ChatMessage],
         memory_events: list[MemoryEvent],
         runs: list[ContextRun],
+        maintenance_runs: list[MaintenanceRun],
         state: SessionContextState,
     ) -> list[MeshTimelineEvent]:
         events: list[MeshTimelineEvent] = []
@@ -367,7 +369,6 @@ class ContextMeshService:
                 )
             )
         for run in runs:
-            metadata = self._json_object(run.context_analysis_json)
             events.append(
                 MeshTimelineEvent(
                     id=f"context-run-{run.id}",
@@ -384,29 +385,31 @@ class ContextMeshService:
                     node_id=f"context-package-{run.id}",
                 )
             )
-            if metadata.get("summary_updated"):
-                events.append(
-                    MeshTimelineEvent(
-                        id=f"summary-update-{run.id}",
-                        type="SUMMARY_UPDATED",
-                        title="Rolling summary updated",
-                        detail=(
-                            "Summary through message "
-                            f"{state.summary_through_message_id or '—'}."
-                        ),
-                        created_at=run.created_at,
-                        message_id=state.summary_through_message_id,
-                        node_id="summary",
-                    )
+        # The summary is written after the answer, so its time comes from the maintenance run.
+        summary_runs = [run for run in maintenance_runs if run.summary_status == "updated"]
+        covered = f"It now covers messages up to #{state.summary_through_message_id}."
+        for summary_run in summary_runs:
+            latest = summary_run is summary_runs[-1]
+            events.append(
+                MeshTimelineEvent(
+                    id=f"summary-update-{summary_run.id}",
+                    type="SUMMARY_UPDATED",
+                    title="Rolling summary updated",
+                    detail=covered if latest else "Older messages were condensed.",
+                    created_at=summary_run.completed_at or summary_run.queued_at,
+                    message_id=state.summary_through_message_id if latest else None,
+                    node_id="summary",
                 )
-        if state.summary and not runs:
+            )
+        updated_at = self._updated_at(state.updated_at)
+        if state.summary and not summary_runs and updated_at:
             events.append(
                 MeshTimelineEvent(
                     id="summary-current",
                     type="SUMMARY_UPDATED",
                     title="Rolling summary available",
-                    detail=f"Summary through message {state.summary_through_message_id or '—'}.",
-                    created_at=self._updated_at(state.updated_at),
+                    detail=covered,
+                    created_at=updated_at,
                     message_id=state.summary_through_message_id,
                     node_id="summary",
                 )
@@ -570,7 +573,5 @@ class ContextMeshService:
         return result if isinstance(result, dict) else {}
 
     @staticmethod
-    def _updated_at(value: str | None):
-        from datetime import datetime
-
-        return datetime.fromisoformat(value) if value else datetime.now()
+    def _updated_at(value: str | None) -> datetime | None:
+        return datetime.fromisoformat(value) if value else None

@@ -1,17 +1,17 @@
-from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.context.schemas import ContextSettingsResponse
+from app.timestamps import UtcDatetime
 
 
 class MeshSession(BaseModel):
     id: str
     title: str
     mode: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class MeshMessage(BaseModel):
@@ -19,7 +19,7 @@ class MeshMessage(BaseModel):
     role: Literal["user", "assistant"]
     content_preview: str
     content_length: int
-    created_at: datetime
+    created_at: UtcDatetime
     route: str | None = None
     model: str | None = None
     route_confidence: float | None = None
@@ -31,14 +31,14 @@ class MeshContextMessage(BaseModel):
     id: int
     role: Literal["user", "assistant"]
     content: str
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class MeshSummary(BaseModel):
     text: str = ""
     through_message_id: int | None = None
     model: str | None = None
-    updated_at: datetime | None = None
+    updated_at: UtcDatetime | None = None
     message_count: int = 0
 
 
@@ -60,7 +60,7 @@ class MeshMemoryHistory(BaseModel):
     status: Literal["superseded"] = "superseded"
     source_message_id: int | None = None
     replaced_by_id: str | None = None
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class MeshMemory(BaseModel):
@@ -97,7 +97,7 @@ class MeshContextPackage(BaseModel):
     response_message_id: int | None = None
     approx_context_size: int = 0
     context_analysis: dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class MeshTimelineEvent(BaseModel):
@@ -105,7 +105,7 @@ class MeshTimelineEvent(BaseModel):
     type: str
     title: str
     detail: str
-    created_at: datetime
+    created_at: UtcDatetime
     message_id: int | None = None
     node_id: str | None = None
 
@@ -133,9 +133,9 @@ class MeshStorage(BaseModel):
 class MeshMaintenance(BaseModel):
     id: int
     status: str
-    queued_at: datetime
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
+    queued_at: UtcDatetime
+    started_at: UtcDatetime | None = None
+    completed_at: UtcDatetime | None = None
     latency_ms: float | None = None
     memory_status: str | None = None
     summary_status: str | None = None

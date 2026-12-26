@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.core.errors import ContextRebuildFailed, SessionBusy, SessionNotFound
 from app.persistence.schemas import SessionCreate, SessionDetail, SessionSummary
+from app.timestamps import as_stored
 
 router = APIRouter(tags=["sessions"])
 
@@ -39,7 +40,7 @@ def get_session(
     messages, has_more = repository.session_message_page(
         session_id,
         limit=limit,
-        before_created_at=before_created_at,
+        before_created_at=as_stored(before_created_at) if before_created_at else None,
         before_id=before_id,
     )
     return {

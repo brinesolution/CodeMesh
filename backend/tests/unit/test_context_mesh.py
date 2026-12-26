@@ -5,6 +5,7 @@ from app.context.schemas import MemoryChange, MemoryUpdate
 from app.context.service import ContextMemoryService
 from app.context_mesh.service import ContextMeshService
 from app.persistence.repository import ChatRepository
+from app.persistence.tables import utcnow
 
 
 def test_mesh_projection_is_current_session_scoped_and_safe(tmp_path) -> None:
@@ -254,3 +255,72 @@ def test_mesh_for_a_short_session_is_not_marked_truncated(tmp_path) -> None:
         1,
         False,
     )
+
+
+def _session_with_summary(repository, settings, *, maintenance: list[str]) -> str:
+    session = repository.create_session("auto")
+    message = repository.add_message(session.id, role="user", content="Plan the trip.")
+    memory = ContextMemoryService(repository, settings)
+    state = memory.get(session.id)
+    state.summary = "The user is planning a trip."
+    state.summary_through_message_id = message.id
+    memory.replace(session.id, state, [])
+    for summary_status in maintenance:
+        run = repository.create_maintenance_run(
+            session.id, user_message_id=message.id, response_message_id=None
+        )
+        repository.update_maintenance_run(
+            run.id,
+            status="completed",
+            completed_at=utcnow(),
+            memory_status="empty",
+            summary_status=summary_status,
+        )
+    return session.id
+
+
+def test_timeline_shows_each_time_the_summary_was_written(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'mesh-summary.db'}")
+    repository = ChatRepository(settings)
+    session_id = _session_with_summary(
+        repository, settings, maintenance=["not_due", "updated", "failed", "updated"]
+    )
+
+    timeline = ContextMeshService(repository, settings).get(session_id).timeline
+
+    updates = [event for event in timeline if event.type == "SUMMARY_UPDATED"]
+    assert [event.detail for event in updates] == [
+        "Older messages were condensed.",
+        "It now covers messages up to #1.",
+    ]
+
+
+def test_timeline_shows_a_summary_that_a_rebuild_wrote(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'mesh-rebuilt.db'}")
+    repository = ChatRepository(settings)
+    session_id = _session_with_summary(repository, settings, maintenance=[])
+
+    timeline = ContextMeshService(repository, settings).get(session_id).timeline
+
+    assert [event.type for event in timeline] == ["MESSAGE", "SUMMARY_UPDATED"]
+
+
+def test_mesh_times_are_marked_as_utc(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'mesh-times.db'}")
+    repository = ChatRepository(settings)
+    session_id = _session_with_summary(repository, settings, maintenance=["updated"])
+
+    payload = ContextMeshService(repository, settings).get(session_id).model_dump(mode="json")
+
+    times = [payload["session"]["created_at"], payload["summary"]["updated_at"]]
+    times += [payload["latest_maintenance"]["completed_at"]]
+    times += [event["created_at"] for event in payload["timeline"]]
+    assert all(time.endswith("Z") for time in times), times
+
+
+def test_an_untouched_chat_has_no_summary_time(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'mesh-new.db'}")
+    repository = ChatRepository(settings)
+    session = repository.create_session("auto")
+
+    assert ContextMeshService(repository, settings).get(session.id).summary.updated_at is None

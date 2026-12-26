@@ -513,7 +513,6 @@ class Orchestrator:
                     **context_metadata,
                     "current_goal_included": bool(context_package.current_goal),
                     "historical_changes_included": bool(context_package.historical_changes),
-                    "summary_updated": False,
                     "maintenance_run_id": maintenance["maintenance_run_id"],
                     "maintenance_status": maintenance["maintenance_status"],
                     "summary_text_snapshot": context_package.summary,

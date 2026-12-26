@@ -1,7 +1,8 @@
-from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.timestamps import UtcDatetime
 
 
 class MessageView(BaseModel):
@@ -10,7 +11,7 @@ class MessageView(BaseModel):
     id: int
     role: str
     content: str
-    created_at: datetime
+    created_at: UtcDatetime
     route: str | None = None
     model: str | None = None
     route_confidence: float | None = None
@@ -29,13 +30,13 @@ class SessionSummary(BaseModel):
 
     id: str
     title: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
     preferred_mode: str
 
 
 class SessionDetail(SessionSummary):
     messages: list[MessageView]
     has_more: bool
-    next_before_created_at: datetime | None
+    next_before_created_at: UtcDatetime | None
     next_before_id: int | None

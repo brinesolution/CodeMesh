@@ -160,3 +160,22 @@ def test_a_chat_can_only_be_created_with_a_mode_that_exists(tmp_path) -> None:
     with TestClient(app) as client:
         assert client.post("/api/v1/sessions", json={"preferred_mode": "poetry"}).status_code == 422
         assert client.post("/api/v1/sessions", json={"preferred_mode": "stem"}).status_code == 200
+
+
+def test_times_are_marked_as_utc_and_still_work_as_a_page_cursor(tmp_path) -> None:
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'times.db'}"))
+    session = app.state.repository.create_session()
+    for index in range(3):
+        app.state.repository.add_message(session.id, role="user", content=f"message-{index}")
+
+    with TestClient(app) as client:
+        listed = client.get("/api/v1/sessions").json()[0]
+        page = client.get(f"/api/v1/sessions/{session.id}?limit=1").json()
+        cursor = page["next_before_created_at"]
+        older = client.get(
+            f"/api/v1/sessions/{session.id}",
+            params={"before_created_at": cursor, "before_id": page["next_before_id"]},
+        ).json()
+
+    assert all(time.endswith("Z") for time in (listed["updated_at"], cursor))
+    assert [message["content"] for message in older["messages"]] == ["message-0", "message-1"]
