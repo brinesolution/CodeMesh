@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from app.routing.schema import ExpertRoute
 
@@ -143,6 +143,22 @@ class MemoryUpdate(BaseModel):
     memory_worthy: bool = True
 
 
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class MemoryItemCreate(BaseModel):
+    category: MemoryCategory
+    text: NoteText
+
+
+class MemoryItemEdit(BaseModel):
+    text: NoteText
+
+
+class GoalEdit(BaseModel):
+    goal: NoteText | None
+
+
 class SummaryUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -171,7 +187,7 @@ class SpecialistContext(BaseModel):
             blocks.append(f"SESSION SUMMARY:\n{self.summary}")
         if self.relevant_memory:
             memory_text = "\n".join(f"- {item.text}" for item in self.relevant_memory)
-            blocks.append(f"RELEVANT SHARED MEMORY:\n{memory_text}")
+            blocks.append(f"RELEVANT SHARED MEMORY (the user said):\n{memory_text}")
         if self.recalled_messages:
             recalled = "\n".join(
                 f"[{item['role']}] {item['content']}" for item in self.recalled_messages

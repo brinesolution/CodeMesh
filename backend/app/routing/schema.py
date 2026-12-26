@@ -47,7 +47,6 @@ class RouteResult(RouteDecision):
     topic: str | None = None
     context_router_model: str | None = None
     context_latency_ms: float | None = None
-    context_fallback: bool = False
     requires_history: bool = False
     requires_summary: bool = False
     reference_detected: bool = False

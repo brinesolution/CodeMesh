@@ -7,11 +7,13 @@ from uuid import uuid4
 
 from app.config import Settings
 from app.context.extraction import extract_durable_memory, historical_project_changes
+from app.context.notes import covered_by, revises, similarity
 from app.context.relevance import references_overview, references_pending_work, score_documents
 from app.context.schemas import (
     MEMORY_ITEMS_CEILING,
     SUMMARY_CHARS_CEILING,
     ContextAnalysis,
+    MemoryCategory,
     MemoryChange,
     MemoryItem,
     MemoryUpdate,
@@ -213,8 +215,13 @@ class ContextMemoryService:
             known_topics=state.memory.topics,
         )
         if deterministic.memory_worthy:
+            proposed = [
+                change
+                for change in update.changes
+                if change.id or change.key or not covered_by(change, deterministic.changes)
+            ]
             update = MemoryUpdate(
-                changes=[*update.changes, *deterministic.changes],
+                changes=[*proposed, *deterministic.changes],
                 current_goal=update.current_goal or deterministic.current_goal,
                 memory_worthy=True,
             )
@@ -223,8 +230,11 @@ class ContextMemoryService:
 
         memory = state.memory.model_copy(deep=True)
         events: list[MemoryEventData] = []
+        revision = revises(source_text)
         for change in update.changes:
-            event = self._apply_change(memory, change, source_message_id)
+            event = self._apply_change(
+                memory, change, source_message_id, revision=revision
+            )
             if event is not None:
                 events.append(replace(event, source_message_id=source_message_id))
         goal = deterministic.current_goal
@@ -244,6 +254,103 @@ class ContextMemoryService:
             }
         )
         return updated, events
+
+    # ---- edits made by the user ----------------------------------------------------------------
+
+    def add_item(self, session_id: str, category: MemoryCategory, text: str) -> MemoryItem | None:
+        """Store a note the user typed; ``None`` when the same note is already there."""
+        state = self.get(session_id)
+        memory = state.memory.model_copy(deep=True)
+        items: list[MemoryItem] = getattr(memory, category)
+        if any(self._normalize(item.text) == self._normalize(text) for item in items):
+            return None
+        item = MemoryItem(text=text)
+        items.append(item)
+        self._cap_memory(memory)
+        self._save_edit(session_id, state, memory, item.id, category, "created", None, text)
+        return item
+
+    def edit_item(self, session_id: str, item_id: str, text: str) -> bool:
+        state = self.get(session_id)
+        memory = state.memory.model_copy(deep=True)
+        for category in ITEM_CATEGORIES:
+            for item in getattr(memory, category):
+                if item.id != item_id:
+                    continue
+                before = item.text
+                if before != text:
+                    item.text = text
+                    item.updated_at = datetime.now(UTC).isoformat()
+                    self._save_edit(
+                        session_id, state, memory, item_id, category, "updated", before, text
+                    )
+                return True
+        return False
+
+    def delete_item(self, session_id: str, item_id: str) -> bool:
+        state = self.get(session_id)
+        memory = state.memory.model_copy(deep=True)
+        for category in ITEM_CATEGORIES:
+            items: list[MemoryItem] = getattr(memory, category)
+            removed = next((item for item in items if item.id == item_id), None)
+            if removed is not None:
+                setattr(memory, category, [item for item in items if item is not removed])
+                self._save_edit(
+                    session_id, state, memory, item_id, category, "removed", removed.text, None
+                )
+                return True
+        return False
+
+    def set_goal(self, session_id: str, goal: str | None) -> None:
+        state = self.get(session_id)
+        memory = state.memory.model_copy(deep=True, update={"current_goal": goal})
+        self._save(
+            session_id,
+            state.model_copy(update={"memory": memory, "version": state.version + 1}),
+        )
+
+    def delete_topic(self, session_id: str, topic: str) -> bool:
+        state = self.get(session_id)
+        if topic not in state.memory.topics:
+            return False
+        memory = state.memory.model_copy(deep=True)
+        memory.topics = [item for item in memory.topics if item != topic]
+        self._save_edit(
+            session_id,
+            state,
+            memory,
+            f"topic:{self._normalize(topic)}"[:64],
+            "topics",
+            "removed",
+            topic,
+            None,
+        )
+        return True
+
+    def _save_edit(
+        self,
+        session_id: str,
+        state: SessionContextState,
+        memory: StructuredMemory,
+        memory_id: str,
+        category: str,
+        event_type: str,
+        old_value: str | None,
+        new_value: str | None,
+    ) -> None:
+        self._save(
+            session_id,
+            state.model_copy(update={"memory": memory, "version": state.version + 1}),
+        )
+        self.repository.add_memory_event(
+            session_id,
+            memory_id=memory_id,
+            category=category,
+            event_type=event_type,
+            old_value=old_value,
+            new_value=new_value,
+            source_message_id=None,
+        )
 
     def apply_summary_update(
         self,
@@ -431,7 +538,12 @@ class ContextMemoryService:
         return normalized in cls._TRIVIAL_MESSAGES
 
     def _apply_change(
-        self, memory: StructuredMemory, change: MemoryChange, source_message_id: int
+        self,
+        memory: StructuredMemory,
+        change: MemoryChange,
+        source_message_id: int,
+        *,
+        revision: bool = False,
     ) -> MemoryEventData | None:
         if change.category == "topics":
             if change.action == "remove":
@@ -492,6 +604,8 @@ class ContextMemoryService:
             return None
         if target_index is None and duplicate_index is None:
             target_index = self._find_conflict_index(change.category, items, change.text)
+            if target_index is None and revision and not (change.id or change.key):
+                target_index = self._restated_index(items, change.text)
         old_item = items[target_index] if target_index is not None else None
         item_id = old_item.id if old_item is not None else change.id or uuid4().hex
         item = {
@@ -534,6 +648,16 @@ class ContextMemoryService:
                     if old_choice in self._normalize(item.text):
                         return index
         return None
+
+    @staticmethod
+    def _restated_index(items: list[MemoryItem], text: str) -> int | None:
+        """The one stored item that ``text`` repeats with a different value.
+
+        Used only when the user says something changed: "chapter 1 has 20 pages" and "chapter 2
+        has 20 pages" are just as similar, but both are true.
+        """
+        close = [index for index, item in enumerate(items) if similarity(text, item.text) >= 0.6]
+        return close[0] if len(close) == 1 else None
 
     @staticmethod
     def _inferred_key(category: str, text: str) -> str | None:

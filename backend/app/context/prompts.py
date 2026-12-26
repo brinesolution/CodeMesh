@@ -1,16 +1,62 @@
 from app.context.schemas import SessionContextState
 
-CONTEXT_ANALYSIS_SYSTEM_PROMPT = """You are the CodeMesh context analyst.
-Return JSON only. Do not reveal private reasoning.
-Decide whether the current request needs earlier conversation context and identify a compact topic.
-Use relevant_memory_ids only for IDs supplied in the input.
-"""
+TOPIC_SYSTEM_PROMPT = """Name the subject of the user's message in two to four words, \
+like a folder label.
 
-MEMORY_UPDATE_SYSTEM_PROMPT = """You are the CodeMesh memory extractor.
-Return JSON only. Store only durable, user-visible facts, decisions, constraints, preferences,
-goals, or open tasks. Ignore greetings, thanks, okay, and other trivial acknowledgements.
-Use changes with category, action, text, id, or replaces. Never store hidden reasoning or secrets.
-"""
+Examples:
+How do I ask my boss for a day off? -> Asking for leave
+Why does my for loop never end in Python? -> Python infinite loop
+What is 12% of 350? -> Percentages
+Plan a birthday party for ten kids -> Birthday party planning
+
+Reply with JSON only: {"topic":"..."}"""
+
+TOPIC_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {"topic": {"type": "string", "maxLength": 60}},
+    "required": ["topic"],
+}
+
+# One sentence per call. Measured with qwen3:0.6b on 15 sentences worth remembering: sorting single
+# sentences kept all 15, while asking for a list of notes from the whole message kept 6.
+MEMORY_KIND_SYSTEM_PROMPT = """Sort one sentence that a user wrote to an assistant. \
+Is it worth remembering in later chats?
+
+fact: something about the user, their family, work, or project
+decision: a choice they made
+rule: something the result must or must not do
+preference: how they like things
+task: something they still have to do
+none: small talk, feedback, a passing problem, a maths exercise, or anything only useful right now
+
+Examples:
+I'm a nurse and I work night shifts. -> fact
+thanks, that helped -> none
+We picked Vue for the website. -> decision
+My printer is not working. -> none
+The page must load in one second. -> rule
+A train travels 80 km in 2 hours. -> none
+I like short answers. -> preference
+I still have to finish chapter 3. -> task
+It shows an error on line 9. -> none
+Our shop has two employees. -> fact
+My daughter is 9. -> fact
+Keep every answer under 100 words. -> preference
+My flight is on 3 June. -> fact
+The code still does not run. -> none
+
+Reply with JSON only: {"kind":"fact|decision|rule|preference|task|none"}"""
+
+MEMORY_KIND_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "enum": ["fact", "decision", "rule", "preference", "task", "none"],
+        }
+    },
+    "required": ["kind"],
+}
 
 SUMMARY_UPDATE_SYSTEM_PROMPT = """You are the CodeMesh session summarizer.
 Return JSON only with a compact summary. Preserve important goals, decisions, constraints,
@@ -18,44 +64,6 @@ technology choices, topic progression, and outcomes. Do not write a transcript o
 The supplied messages are only the newly unsummarized range; extend the existing summary
 incrementally.
 """
-
-
-def _memory_lines(state: SessionContextState) -> str:
-    lines: list[str] = []
-    for category in ("facts", "decisions", "constraints", "preferences", "open_tasks"):
-        for item in getattr(state.memory, category):
-            lines.append(f"{item.id} | {item.key or '-'} | {category} | {item.text}")
-    if state.memory.current_goal:
-        lines.append(f"current_goal | {state.memory.current_goal}")
-    return "\n".join(lines) or "(none)"
-
-
-def context_analysis_prompt(
-    message: str, state: SessionContextState, recent_messages: list[dict[str, str]]
-) -> str:
-    recent = "\n".join(f"{item['role']}: {item['content']}" for item in recent_messages) or "(none)"
-    return (
-        "CURRENT REQUEST:\n"
-        f"{message}\n\n"
-        f"SESSION SUMMARY:\n{state.summary or '(none)'}\n\n"
-        f"STRUCTURED MEMORY (id | category | text):\n{_memory_lines(state)}\n\n"
-        f"RECENT CONVERSATION:\n{recent}\n\n"
-        "Return this shape: {\"topic\":null,\"requires_history\":false,"
-        "\"requires_summary\":false,\"reference_detected\":false,"
-        "\"relevant_memory_ids\":[],\"recent_turns_needed\":0,\"memory_worthy\":false}"
-    )
-
-
-def memory_update_prompt(
-    state: SessionContextState, user_message: str, assistant_message: str, source_message_id: int
-) -> str:
-    return (
-        f"SOURCE USER MESSAGE ID: {source_message_id}\n"
-        f"EXISTING MEMORY:\n{_memory_lines(state)}\n\n"
-        f"USER:\n{user_message}\n\nASSISTANT:\n{assistant_message}\n\n"
-        "Return {\"changes\":[],\"current_goal\":null,\"memory_worthy\":false}. "
-        "For replacement, set action=update and use the existing item id."
-    )
 
 
 def summary_update_prompt(

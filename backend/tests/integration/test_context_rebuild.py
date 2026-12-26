@@ -11,16 +11,10 @@ class RebuildGateway:
         self, *, model: str, messages: list[dict[str, str]], structured: bool = False
     ):
         system = messages[0]["content"]
-        if "context analyst" in system:
-            payload = (
-                '{"topic":"recovered project","requires_history":true,'
-                '"recent_turns_needed":1}'
-            )
-        elif "memory extractor" in system:
-            payload = (
-                '{"changes":[{"category":"facts",'
-                '"text":"Recovered from raw history."}],"memory_worthy":true}'
-            )
+        if "Name the subject" in system:
+            payload = '{"topic":"recovered project"}'
+        elif "Sort one sentence" in system:
+            payload = '{"kind":"decision"}'
         else:
             payload = '{"summary":"Recovered project context from the persisted conversation."}'
         return GenerationResult(payload, model)
@@ -64,7 +58,7 @@ async def test_rebuild_context_rederives_state_without_changing_raw_history(tmp_
 
     rebuilt = await orchestrator.rebuild_context(session_id)
 
-    assert rebuilt["current_topic"] == "recovered project"
-    assert rebuilt["memory"]["facts"][0]["text"] == "Recovered from raw history."
+    assert rebuilt["current_topic"] == "Recovered project"
+    assert rebuilt["memory"]["decisions"][0]["text"] == "We chose Python."
     assert rebuilt["summary"] == "Recovered project context from the persisted conversation."
     assert [(item.role, item.content) for item in repository.all_messages(session_id)] == raw_before

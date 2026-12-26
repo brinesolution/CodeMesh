@@ -3,7 +3,6 @@ import time
 
 from app.config import Settings
 from app.context.intelligence import ContextIntelligence
-from app.context.schemas import SessionContextState
 from app.models.gateway import GenerationResult
 from app.models.registry import build_model_registry
 from app.routing.schema import ExpertRoute
@@ -18,22 +17,19 @@ class SlowStructuredGateway:
         return GenerationResult("{}", model)
 
 
-async def test_context_analysis_deadline_returns_deterministic_fallback() -> None:
-    settings = Settings(context_analysis_timeout_seconds=1.1, context_turns=3)
+async def test_background_model_calls_respect_their_deadlines() -> None:
+    settings = Settings(context_analysis_timeout_seconds=1.1, memory_update_timeout_seconds=1.1)
     registry = build_model_registry(settings)
     intelligence = ContextIntelligence(SlowStructuredGateway(), registry, settings)
 
     started = time.perf_counter()
-    analysis, latency, _, fallback = await intelligence.analyze(
-        "Calculate the square root of 144.", SessionContextState(), []
-    )
-    elapsed = time.perf_counter() - started
+    topic = await intelligence.detect_topic("Calculate the square root of 144.")
+    update, _, _, failed = await intelligence.update_memory("I like tea. My name is Asha.")
 
-    assert elapsed < 2.0
-    assert latency < 1800
-    assert fallback is True
-    assert analysis.expert is ExpertRoute.STEM
-    assert analysis.requires_history is False
+    assert time.perf_counter() - started < 3.5
+    assert topic is None
+    assert update.changes == []
+    assert failed is True
 
 
 async def test_router_deadline_returns_deterministic_fallback() -> None:

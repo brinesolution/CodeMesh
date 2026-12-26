@@ -11,25 +11,16 @@ from app.routing.service import RouterService
 
 class ContextChatGateway:
     def __init__(self) -> None:
-        self.analysis_calls = 0
         self.stream_messages: list[list[dict[str, str]]] = []
 
     async def generate(
         self, *, model: str, messages: list[dict[str, str]], structured: bool = False
     ):
         system = messages[0]["content"]
-        if "context analyst" in system:
-            self.analysis_calls += 1
-            payload = (
-                '{"requires_history":true,"recent_turns_needed":2}'
-                if self.analysis_calls > 1
-                else '{"requires_history":false,"recent_turns_needed":0}'
-            )
-        elif "memory extractor" in system:
-            payload = (
-                '{"changes":[{"category":"preferences",'
-                '"text":"Prefer concise answers."}],"memory_worthy":true}'
-            )
+        if "Name the subject" in system:
+            payload = '{"topic":"Answer style"}'
+        elif "Sort one sentence" in system:
+            payload = '{"kind":"preference"}'
         else:
             payload = '{"summary":"A concise answer preference was established."}'
         return GenerationResult(payload, model)
@@ -61,12 +52,10 @@ class ReferenceContextGateway(ContextChatGateway):
         self, *, model: str, messages: list[dict[str, str]], structured: bool = False
     ):
         system = messages[0]["content"]
-        if "context analyst" in system:
-            return GenerationResult(
-                '{"requires_history":false,"recent_turns_needed":0}', model
-            )
-        if "memory extractor" in system:
-            return GenerationResult('{"changes":[],"memory_worthy":false}', model)
+        if "Name the subject" in system:
+            return GenerationResult('{"topic":"Calculator"}', model)
+        if "Sort one sentence" in system:
+            return GenerationResult('{"kind":"none"}', model)
         return GenerationResult('{"summary":""}', model)
 
     async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
@@ -90,7 +79,7 @@ async def test_chat_uses_shared_context_and_emits_context_metrics(tmp_path) -> N
     )
 
     first = await orchestrator.chat(
-        message="Remember this preference.", mode="conversation", session_id=None
+        message="I prefer concise answers.", mode="conversation", session_id=None
     )
     session_id = first["session_id"]
     second = await orchestrator.chat(
@@ -114,7 +103,9 @@ async def test_chat_uses_shared_context_and_emits_context_metrics(tmp_path) -> N
     assert metrics["context"]["memory_update_status"] == "queued"
     assert metrics["context"]["summary_update_status"] == "queued"
     await orchestrator._wait_for_prior_maintenance(session_id)
-    assert orchestrator.context_memory.get(session_id).memory.preferences
+    state = orchestrator.context_memory.get(session_id)
+    assert [item.text for item in state.memory.preferences] == ["I prefer concise answers."]
+    assert state.current_topic == "Answer style"
 
 
 async def test_context_maintenance_failure_does_not_discard_answer(tmp_path) -> None:
@@ -210,7 +201,7 @@ async def test_slow_context_maintenance_does_not_block_visible_answer(tmp_path) 
     orchestrator.context_intelligence.update_memory = slow_memory_update
     started = time.perf_counter()
     result = await orchestrator.chat(
-        message="Remember this preference.", mode="conversation", session_id=None
+        message="I prefer concise answers.", mode="conversation", session_id=None
     )
     elapsed = time.perf_counter() - started
 

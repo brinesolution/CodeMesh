@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from app.config import Settings
 from app.context.extraction import historical_project_changes
 from app.context.intelligence import ContextIntelligence
+from app.context.notes import candidate_sentences
 from app.context.schemas import ContextAnalysis, ContextIntelligenceSettings, SessionContextState
 from app.context.service import ContextMemoryService, MemoryEventData
 from app.context.settings import ContextSettingsService
@@ -69,6 +70,7 @@ class Orchestrator:
             memory_service=self.context_memory,
         )
         self._active_streams: set[str] = set()
+        self._rebuilding: set[str] = set()
         self._maintenance_tasks: dict[str, asyncio.Task[dict[str, object]]] = {}
         self._maintenance_locks: dict[str, asyncio.Lock] = {}
 
@@ -99,13 +101,19 @@ class Orchestrator:
             return self.context_memory.context_view(session_id) or {}
         if not await self._claim_session(session_id):
             raise SessionBusy("This conversation is still answering. Try again when it is done.")
+        self._rebuilding.add(session_id)
         try:
             await self._cancel_maintenance(session_id)
             state, events = await self._rederive_context(session_id, context_settings)
             self.context_memory.replace(session_id, state, events)
         finally:
+            self._rebuilding.discard(session_id)
             self._active_streams.discard(session_id)
         return self.context_memory.context_view(session_id) or {}
+
+    def is_rebuilding(self, session_id: str) -> bool:
+        """True while a rebuild is about to replace this session's memory."""
+        return session_id in self._rebuilding
 
     async def _cancel_maintenance(self, session_id: str) -> None:
         task = self._maintenance_tasks.get(session_id)
@@ -123,31 +131,25 @@ class Orchestrator:
         for index, message in enumerate(messages):
             if message.role != "user":
                 continue
-            recent = [
-                {"role": item.role, "content": item.content}
-                for item in messages[max(0, index - self.settings.context_turns * 2) : index]
-            ] if context_settings.recent_context_enabled else []
-            analysis, _, router_model, _ = await self.context_intelligence.analyze(
+            analysis = self.context_intelligence.analyze(
                 message.content,
                 state,
-                recent,
                 reference_resolution_enabled=context_settings.reference_resolution_enabled,
-                smart_context_analysis_enabled=context_settings.smart_context_analysis_enabled,
             )
-            state = self.context_memory.with_analysis(state, analysis, router_model)
+            state = self.context_memory.with_analysis(state, analysis, None)
             if index + 1 >= len(messages) or messages[index + 1].role != "assistant":
                 continue
-            assistant = messages[index + 1]
             if (
                 not context_settings.structured_memory_enabled
                 or ContextMemoryService.is_trivial(message.content)
             ):
                 continue
             update, _, memory_model, failed = await self.context_intelligence.update_memory(
-                state, message.content, assistant.content, message.id
+                message.content
             )
-            memory_calls += 1
-            memory_failures += failed
+            if candidate_sentences(message.content):
+                memory_calls += 1
+                memory_failures += failed
             state, changed = self.context_memory.with_memory_update(
                 state,
                 update,
@@ -156,11 +158,14 @@ class Orchestrator:
                 source_text=message.content,
             )
             events.extend(changed)
-        if memory_calls and memory_failures == memory_calls:
+        if memory_failures:
             raise ContextRebuildFailed(
                 "The local router model did not respond, so nothing was changed."
             )
 
+        state = await self._with_detected_topic(
+            state, [item.content for item in messages if item.role == "user"], context_settings
+        )
         history = historical_project_changes(self.repository.user_message_contents(session_id))
         while context_settings.rolling_summary_enabled:
             batch = self.context_memory.summary_batch(session_id, state)
@@ -184,6 +189,23 @@ class Orchestrator:
                 history=history,
             )
         return state, events
+
+    async def _with_detected_topic(
+        self,
+        state: SessionContextState,
+        user_messages: list[str],
+        context_settings: ContextIntelligenceSettings,
+    ) -> SessionContextState:
+        """``state`` with the topic of the newest message that names one."""
+        if not context_settings.smart_context_analysis_enabled:
+            return state
+        for content in reversed(user_messages[-3:]):
+            topic = await self.context_intelligence.detect_topic(content)
+            if topic:
+                return self.context_memory.with_analysis(
+                    state, ContextAnalysis(topic=topic), self.models.get_model("router").model
+                )
+        return state
 
     async def stream_chat(
         self, *, message: str, mode: str, session_id: str | None, regenerate: bool = False
@@ -315,21 +337,16 @@ class Orchestrator:
                 route = await self.router.route(
                     message, recent=recent_for_router, previous_expert=previous_expert
                 )
-            analysis, context_latency, context_model, context_fallback = (
-                await self._analyze_context(
-                    session_id,
-                    message,
-                    context_settings=effective_context_settings,
-                    current_message_id=user_message.id,
-                )
-            )
-            self.context_memory.record_analysis(session_id, analysis, context_model)
+            analysis_timer = Stopwatch()
+            analysis = self._analyze_context(session_id, message, effective_context_settings)
+            context_model = self.models.get_model("router").model
+            self.context_memory.record_analysis(session_id, analysis, None)
+            context_latency = analysis_timer.elapsed_ms()
             route = route.model_copy(
                 update={
                     "topic": analysis.topic,
                     "context_router_model": context_model,
                     "context_latency_ms": context_latency,
-                    "context_fallback": context_fallback,
                     "requires_history": analysis.requires_history,
                     "requires_summary": analysis.requires_summary,
                     "reference_detected": analysis.reference_detected,
@@ -385,7 +402,6 @@ class Orchestrator:
                     "requires_summary": analysis.requires_summary,
                     "reference_detected": analysis.reference_detected,
                     "recent_turns_needed": analysis.recent_turns_needed,
-                    "context_fallback": context_fallback,
                 },
                 "route_confidence": route.confidence,
                 "context_analysis_latency_ms": context_latency,
@@ -474,7 +490,6 @@ class Orchestrator:
             maintenance = self._queue_context_maintenance(
                 session_id=session_id,
                 user_message=message,
-                assistant_message=answer,
                 source_message_id=user_message.id,
                 response_message_id=assistant_message.id,
                 context_settings=effective_context_settings,
@@ -573,44 +588,15 @@ class Orchestrator:
                 },
             }
 
-    async def _analyze_context(
-        self,
-        session_id: str,
-        message: str,
-        *,
-        context_settings: ContextIntelligenceSettings,
-        current_message_id: int,
-    ) -> tuple[ContextAnalysis, float, str, bool]:
-        state = self.context_memory.get(session_id)
-        router_model = self.models.get_model("router").model
+    def _analyze_context(
+        self, session_id: str, message: str, context_settings: ContextIntelligenceSettings
+    ) -> ContextAnalysis:
         if not context_settings.shared_context_enabled:
-            return ContextAnalysis(), 0.0, router_model, False
-        if ContextMemoryService.is_trivial(message):
-            analysis = ContextAnalysis(
-                requires_history=bool(state.summary or not state.memory.is_empty()),
-                requires_summary=bool(state.summary),
-                recent_turns_needed=self.settings.context_turns
-                if context_settings.recent_context_enabled
-                else 0,
-            )
-            return analysis, 0.0, router_model, False
-        recent = []
-        if context_settings.recent_context_enabled:
-            # Exact identity: stop before the current prompt, not at an earlier identical one.
-            recent = [
-                {"role": item.role, "content": item.content}
-                for item in self.repository.recent_messages(
-                    session_id,
-                    min(self.settings.context_turns * 2, 6),
-                    before_id=current_message_id,
-                )
-            ]
-        return await self.context_intelligence.analyze(
+            return ContextAnalysis()
+        return self.context_intelligence.analyze(
             message,
-            state,
-            recent,
+            self.context_memory.get(session_id),
             reference_resolution_enabled=context_settings.reference_resolution_enabled,
-            smart_context_analysis_enabled=context_settings.smart_context_analysis_enabled,
         )
 
     async def _wait_for_prior_maintenance(self, session_id: str) -> None:
@@ -635,7 +621,6 @@ class Orchestrator:
         *,
         session_id: str,
         user_message: str,
-        assistant_message: str,
         source_message_id: int,
         response_message_id: int,
         context_settings: ContextIntelligenceSettings,
@@ -669,7 +654,6 @@ class Orchestrator:
                     result = await self._maintain_context(
                         session_id,
                         user_message,
-                        assistant_message,
                         source_message_id,
                         context_settings=context_settings,
                     )
@@ -744,7 +728,6 @@ class Orchestrator:
         self,
         session_id: str,
         user_message: str,
-        assistant_message: str,
         source_message_id: int,
         *,
         context_settings: ContextIntelligenceSettings,
@@ -755,15 +738,24 @@ class Orchestrator:
         summary_status = "disabled" if not context_settings.rolling_summary_enabled else "not_due"
         memory_model: str | None = None
         summary_model: str | None = None
+        if context_settings.smart_context_analysis_enabled:
+            try:
+                topic = await self.context_intelligence.detect_topic(user_message)
+                if topic:
+                    self.context_memory.record_analysis(
+                        session_id,
+                        ContextAnalysis(topic=topic),
+                        self.models.get_model("router").model,
+                    )
+            except Exception:
+                logger.debug("topic_detection_failed session_id=%s", session_id, exc_info=True)
         if context_settings.structured_memory_enabled and not ContextMemoryService.is_trivial(
             user_message
         ):
             try:
                 state = self.context_memory.get(session_id)
                 update, memory_latency, model, fallback = (
-                    await self.context_intelligence.update_memory(
-                        state, user_message, assistant_message, source_message_id
-                    )
+                    await self.context_intelligence.update_memory(user_message)
                 )
                 memory_model = model
                 saved_state = self.context_memory.apply_memory_update(

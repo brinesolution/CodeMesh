@@ -56,7 +56,6 @@ export interface RouteData {
   topic?: string | null;
   context_router_model?: string | null;
   context_latency_ms?: number | null;
-  context_fallback?: boolean;
   requires_history?: boolean;
   requires_summary?: boolean;
   reference_detected?: boolean;

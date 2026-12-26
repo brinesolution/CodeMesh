@@ -4,32 +4,40 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
-from pydantic import ValidationError
-
 from app.config import Settings
 from app.context.extraction import infer_project_topic
+from app.context.notes import candidate_sentences
 from app.context.parsing import parse_json_object
 from app.context.prompts import (
-    CONTEXT_ANALYSIS_SYSTEM_PROMPT,
-    MEMORY_UPDATE_SYSTEM_PROMPT,
+    MEMORY_KIND_SCHEMA,
+    MEMORY_KIND_SYSTEM_PROMPT,
     SUMMARY_UPDATE_SYSTEM_PROMPT,
-    context_analysis_prompt,
-    memory_update_prompt,
+    TOPIC_SCHEMA,
+    TOPIC_SYSTEM_PROMPT,
     summary_update_prompt,
 )
 from app.context.schemas import (
     SUMMARY_CHARS_CEILING,
     ContextAnalysis,
+    MemoryCategory,
     MemoryChange,
     MemoryUpdate,
     SessionContextState,
     SummaryUpdate,
 )
+from app.context.text import truncate_middle
 from app.models.gateway import ModelGateway
 from app.models.registry import ModelRegistry
-from app.routing.rules import rule_route
 
 T = TypeVar("T")
+TOPIC_SOURCE_CHARS = 1200
+_CATEGORY_OF_KIND: dict[str, MemoryCategory] = {
+    "fact": "facts",
+    "decision": "decisions",
+    "rule": "constraints",
+    "preference": "preferences",
+    "task": "open_tasks",
+}
 
 
 class ContextIntelligence:
@@ -40,80 +48,83 @@ class ContextIntelligence:
         self.models = models
         self.settings = settings
 
-    async def analyze(
+    def analyze(
         self,
         message: str,
         state: SessionContextState,
-        recent_messages: list[dict[str, str]],
         *,
         reference_resolution_enabled: bool = True,
-        smart_context_analysis_enabled: bool = True,
-    ) -> tuple[ContextAnalysis, float, str, bool]:
-        model = self.models.get_model("router").model
-        if not smart_context_analysis_enabled:
-            return (
-                _fallback_analysis(
-                    message,
-                    state,
-                    self.settings,
-                    reference_resolution_enabled=reference_resolution_enabled,
-                ),
-                0.0,
-                model,
-                False,
-            )
-        prompt = context_analysis_prompt(message, state, recent_messages)
-        started = time.perf_counter()
-        analysis = await self._structured(
-            CONTEXT_ANALYSIS_SYSTEM_PROMPT,
-            prompt,
-            ContextAnalysis.model_validate,
-            timeout_seconds=self.settings.context_analysis_timeout_seconds,
-        )
-        if analysis is not None:
-            return (
-                _normalize_analysis(
-                    analysis,
-                    message,
-                    state,
-                    self.settings,
-                    reference_resolution_enabled=reference_resolution_enabled,
-                ),
-                round((time.perf_counter() - started) * 1000, 2),
-                model,
-                False,
-            )
-        fallback = _fallback_analysis(
-            message,
-            state,
-            self.settings,
-            reference_resolution_enabled=reference_resolution_enabled,
-        )
-        return fallback, round((time.perf_counter() - started) * 1000, 2), model, True
+    ) -> ContextAnalysis:
+        """What the request needs from earlier turns, decided from its own words.
 
-    async def update_memory(
-        self,
-        state: SessionContextState,
-        user_message: str,
-        assistant_message: str,
-        source_message_id: int,
-    ) -> tuple[MemoryUpdate, float, str, bool]:
-        model = self.models.get_model("router").model
-        prompt = memory_update_prompt(state, user_message, assistant_message, source_message_id)
-        started = time.perf_counter()
-        update = await self._structured(
-            MEMORY_UPDATE_SYSTEM_PROMPT,
-            prompt,
-            _parse_memory_update,
-            timeout_seconds=self.settings.memory_update_timeout_seconds,
+        This used to be a router-model call before every answer. It added up to ten seconds, and
+        the default model answered with the empty example from the prompt.
+        """
+        reference_detected = reference_resolution_enabled and _has_context_reference(message)
+        requires_history = (
+            reference_detected or bool(state.summary) or not state.memory.is_empty()
         )
-        if update is not None:
-            return update, round((time.perf_counter() - started) * 1000, 2), model, False
+        return ContextAnalysis(
+            # A project the user just announced wins; otherwise the session's topic stays until
+            # the background topic call has looked at this message.
+            topic=infer_project_topic(message) or state.current_topic,
+            requires_history=requires_history,
+            requires_summary=requires_history and bool(state.summary),
+            reference_detected=reference_detected,
+            recent_turns_needed=self.settings.context_turns if requires_history else 0,
+        )
+
+    async def detect_topic(self, message: str) -> str | None:
+        """A short label for a message that opens or changes the subject, else ``None``."""
+        if len(message.split()) < 3 or _has_context_reference(message):
+            return None  # "now explain that" continues the current topic
+        project = infer_project_topic(message)
+        if project:
+            return project
+        return await self._structured(
+            TOPIC_SYSTEM_PROMPT,
+            truncate_middle(message, TOPIC_SOURCE_CHARS),
+            _parse_topic,
+            timeout_seconds=self.settings.context_analysis_timeout_seconds,
+            structured=TOPIC_SCHEMA,
+        )
+
+    async def update_memory(self, user_message: str) -> tuple[MemoryUpdate, float, str, bool]:
+        """Sort the user's own statements into memory; ``fallback=True`` when no call worked.
+
+        The model never writes the note itself. A message with only questions, requests or code
+        costs no model call.
+        """
+        model = self.models.get_model("router").model
+        started = time.perf_counter()
+        deadline = started + self.settings.memory_update_timeout_seconds
+        changes: list[MemoryChange] = []
+        asked = answered = 0
+        for sentence in candidate_sentences(user_message):
+            remaining = deadline - time.perf_counter()
+            asked += 1
+            kind = (
+                await self._structured(
+                    MEMORY_KIND_SYSTEM_PROMPT,
+                    sentence,
+                    _parse_memory_kind,
+                    timeout_seconds=remaining,
+                    structured=MEMORY_KIND_SCHEMA,
+                )
+                if remaining > 0
+                else None
+            )
+            if kind is None:
+                continue
+            answered += 1
+            category = _CATEGORY_OF_KIND.get(kind)
+            if category is not None:
+                changes.append(MemoryChange(category=category, text=sentence))
         return (
-            MemoryUpdate(changes=[], memory_worthy=False),
+            MemoryUpdate(changes=changes, memory_worthy=bool(changes)),
             round((time.perf_counter() - started) * 1000, 2),
             model,
-            True,
+            asked > 0 and answered == 0,
         )
 
     async def update_summary(
@@ -152,6 +163,7 @@ class ContextIntelligence:
         validator: Callable[[object], T],
         *,
         timeout_seconds: float,
+        structured: bool | dict[str, object] = True,
     ) -> T | None:
         messages = [
             {"role": "system", "content": system_prompt},
@@ -167,7 +179,7 @@ class ContextIntelligence:
                     self.gateway.generate(
                         model=self.models.get_model("router").model,
                         messages=messages,
-                        structured=True,
+                        structured=structured,
                     ),
                     timeout=remaining,
                 )
@@ -213,109 +225,19 @@ def _parse_summary_update(payload: object) -> SummaryUpdate:
     return SummaryUpdate(summary=value.strip()[:SUMMARY_CHARS_CEILING])
 
 
-def _valid_changes(changes: object) -> list[MemoryChange]:
-    """One malformed change must not discard the good ones next to it."""
-    result: list[MemoryChange] = []
-    for change in changes if isinstance(changes, list) else []:
-        try:
-            result.append(MemoryChange.model_validate(change))
-        except ValidationError:
-            continue
-    return result[:32]
+def _parse_memory_kind(payload: object) -> str:
+    kind = payload.get("kind") if isinstance(payload, dict) else None
+    if kind != "none" and kind not in _CATEGORY_OF_KIND:
+        raise ValueError("Unknown memory kind")
+    return str(kind)
 
 
-def _parse_memory_update(payload: object) -> MemoryUpdate:
-    if not isinstance(payload, dict):
-        raise ValueError("Memory update must be an object")
-    if "changes" in payload:
-        return MemoryUpdate.model_validate(
-            {**payload, "changes": _valid_changes(payload["changes"])}
-        )
-
-    changes: list[object] = []
-    for action, values in (("add", payload.get("add")), ("update", payload.get("update"))):
-        if isinstance(values, dict):
-            values = [
-                {"category": category, "text": text, "action": action}
-                for category, texts in values.items()
-                for text in (texts if isinstance(texts, list) else [texts])
-            ]
-        if isinstance(values, list):
-            changes.extend(
-                value
-                if isinstance(value, dict)
-                else {"category": "facts", "text": str(value), "action": action}
-                for value in values
-            )
-    for value in payload.get("remove", []):
-        if isinstance(value, str):
-            changes.append({"category": "facts", "text": value, "action": "remove", "id": value})
-    return MemoryUpdate.model_validate({**payload, "changes": _valid_changes(changes)})
-
-
-def _fallback_analysis(
-    message: str,
-    state: SessionContextState,
-    settings: Settings,
-    *,
-    reference_resolution_enabled: bool = True,
-) -> ContextAnalysis:
-    reference_detected = reference_resolution_enabled and _has_context_reference(message)
-    requires_history = reference_detected or bool(state.summary) or not state.memory.is_empty()
-    return ContextAnalysis(
-        expert=rule_route(message)[0],
-        confidence=0.35,
-        topic=_infer_topic_from_request(message, state),
-        requires_history=requires_history,
-        requires_summary=requires_history and bool(state.summary),
-        reference_detected=reference_detected,
-        recent_turns_needed=settings.context_turns if requires_history else 0,
-        memory_worthy=False,
-    )
-
-
-def _normalize_analysis(
-    analysis: ContextAnalysis,
-    message: str,
-    state: SessionContextState,
-    settings: Settings,
-    *,
-    reference_resolution_enabled: bool = True,
-) -> ContextAnalysis:
-    valid_memory_ids = {
-        item.id
-        for category in ("facts", "decisions", "constraints", "preferences", "open_tasks")
-        for item in getattr(state.memory, category)
-    }
-    reference_detected = reference_resolution_enabled and (
-        analysis.reference_detected or _has_context_reference(message)
-    )
-    requires_history = (
-        analysis.requires_history
-        or bool(analysis.relevant_memory_ids)
-        or reference_detected
-    )
-    requires_summary = (analysis.requires_summary or reference_detected) and bool(state.summary)
-    recent_turns_needed = min(
-        settings.context_turns,
-        analysis.recent_turns_needed
-        if analysis.recent_turns_needed > 0
-        else settings.context_turns if requires_history else 0,
-    )
-    topic = analysis.topic.strip() if analysis.topic else None
-    topic = topic or _infer_topic_from_request(message, state)
-    return analysis.model_copy(
-        update={
-            "topic": topic or None,
-            "reference_detected": reference_detected,
-            "requires_history": requires_history,
-            "requires_summary": requires_summary,
-            "relevant_memory_ids": [
-                item_id for item_id in analysis.relevant_memory_ids if item_id in valid_memory_ids
-            ],
-            "recent_turns_needed": recent_turns_needed,
-        }
-    )
+def _parse_topic(payload: object) -> str:
+    topic = payload.get("topic") if isinstance(payload, dict) else None
+    label = " ".join(topic.split()).strip(" .\"'") if isinstance(topic, str) else ""
+    if not label or len(label) > 60:
+        raise ValueError("No usable topic")
+    return label[:1].upper() + label[1:]
 
 
 # Words that unambiguously point back at the earlier conversation.
@@ -354,8 +276,3 @@ def _has_context_reference(message: str) -> bool:
     if not _PRONOUN.search(lowered):
         return False
     return len(lowered.split()) <= _SHORT_FOLLOWUP_WORDS or bool(_ACTION_PRONOUN.search(lowered))
-
-
-def _infer_topic_from_request(message: str, state: SessionContextState) -> str | None:
-    # A project the user just announced wins; otherwise keep the session's current topic.
-    return infer_project_topic(message) or state.current_topic

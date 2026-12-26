@@ -19,9 +19,9 @@ class FakeGateway:
     def __init__(self) -> None:
         self.answers: list[list[object]] = [["Answer."]]
         self.router_json = '{"expert":"conversation","confidence":1,"reason":"chat"}'
-        self.memory_json = '{"changes":[],"memory_worthy":false}'
+        self.memory_json = '{"kind":"none"}'
         self.summary_json = '{"summary":"An earlier part of the conversation."}'
-        self.analysis_json = '{"requires_history":false,"recent_turns_needed":0}'
+        self.topic_json = '{"topic":"General chat"}'
         self.generate_calls: list[list[dict[str, str]]] = []
         self.stream_calls: list[tuple[str, list[dict[str, str]], GenerationOptions | None]] = []
 
@@ -29,8 +29,8 @@ class FakeGateway:
         self.generate_calls.append(messages)
         system = messages[0]["content"]
         for marker, payload in (
-            ("context analyst", self.analysis_json),
-            ("memory extractor", self.memory_json),
+            ("Name the subject", self.topic_json),
+            ("Sort one sentence", self.memory_json),
             ("summar", self.summary_json),
         ):
             if marker in system:

@@ -212,16 +212,11 @@ async def test_identical_earlier_message_is_kept_and_only_the_current_prompt_is_
     repository.add_message(session.id, role="assistant", content="Do you want tests?")
     repository.add_message(session.id, role="user", content="yes")  # the current prompt (same text)
     current = repository.recent_messages(session.id, 1)[0]
-    analysis = (
-        await orchestrator._analyze_context(  # noqa: SLF001
-            session.id,
-            "yes",
-            context_settings=orchestrator.context_settings.effective(
-                orchestrator.context_settings.get()
-            ),
-            current_message_id=current.id,
-        )
-    )[0]
+    analysis = orchestrator._analyze_context(  # noqa: SLF001
+        session.id,
+        "yes",
+        orchestrator.context_settings.effective(orchestrator.context_settings.get()),
+    )
 
     package = orchestrator.context.build_specialist_context(
         session.id, 5000, "yes", analysis, current_message_id=current.id

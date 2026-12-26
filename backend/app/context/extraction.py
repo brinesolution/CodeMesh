@@ -10,6 +10,7 @@ from app.context.domain_rules import (
     projectile_pack_active,
 )
 from app.context.schemas import MemoryChange, MemoryUpdate
+from app.context.text import user_statements
 
 _GRAVITY_BEFORE_VALUE = re.compile(
     r"(?:gravity|gravitational acceleration)(?:\s+constant)?\s*"
@@ -24,22 +25,47 @@ _CODENAME = re.compile(
     r"\b(?:project\s+)?codename\s*(?:is|=|:)?\s*(?P<value>[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)"
 )
 _BUDGET = re.compile(
-    r"\b(?:project\s+)?budget\s*(?:is|=|:|of|to)\s*"
-    r"(?P<value>(?:₹|rs\.?|inr\s*)\s*[\d,]+(?:\.\d+)?)",
+    r"\b(?P<project>project\s+)?budget\s*(?:is(?:\s+now)?|=|:|of|to)\s*"
+    r"(?P<value>(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)\s*[\d,]+(?:\.\d+)?(?:\s*(?:k|lakhs?|crores?|"
+    r"million)\b)?)",
     re.IGNORECASE,
 )
+# Only names of real databases: "my database is not connecting" is a problem, not a decision.
+_DATABASE_NAME = (
+    r"(?:mongodb|postgresql|postgres|mysql|sqlite|mariadb|redis|dynamodb|cassandra|firestore|"
+    r"firebase|supabase|neo4j|duckdb|couchdb|cockroachdb|clickhouse|elasticsearch|bigquery|"
+    r"snowflake|oracle|sql\s+server)"
+)
 _DATABASE = re.compile(
-    r"\b(?:project\s+)?database\s*(?:is|=|:|will\s+use)\s*"
-    r"(?P<value>[A-Za-z][\w.-]*)",
+    r"\bdatabase\s*(?:is(?:\s+now)?|=|:|will\s+(?:be|use)|to|should\s+be|must\s+be)\s*"
+    rf"(?P<value>{_DATABASE_NAME})\b",
     re.IGNORECASE,
 )
 _DATABASE_REPLACEMENT = re.compile(
-    r"\b(?:replace|change)\s+(?P<old>[A-Za-z][\w.-]*)\s+with\s+(?P<new>[A-Za-z][\w.-]*)",
+    r"\b(?:(?:replace|change|swap)\s+(?:the\s+)?[A-Za-z][\w.-]*(?:\s+database)?\s+(?:with|to|for)|"
+    r"(?:switch|move|migrate)\s+(?:the\s+database\s+)?(?:from\s+[A-Za-z][\w.-]*\s+)?to)\s+"
+    rf"(?P<new>{_DATABASE_NAME})\b",
     re.IGNORECASE,
 )
+_MONTH = (
+    r"(?:january|february|march|april|(?-i:May)|june|july|august|september|october|november|"
+    r"december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b"
+)
+_WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+_DATE = (
+    rf"(?:\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}(?:,?\s+\d{{4}}\b)?"
+    rf"|{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}}\b)?"
+    rf"|(?:(?:the\s+)?(?:end|middle|start)\s+of\s+)?{_MONTH}(?:\s+\d{{4}}\b)?"
+    r"|\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?"
+    rf"|(?:next|this|coming)\s+(?:week|month|quarter|year|{_WEEKDAY})"
+    r"|(?:the\s+)?end\s+of\s+(?:the\s+|this\s+|next\s+)?(?:week|month|quarter|year)"
+    rf"|in\s+\d+\s+(?:days|weeks|months)|q[1-4](?:\s+\d{{4}})?\b|tomorrow|{_WEEKDAY})"
+)
 _DEADLINE = re.compile(
-    r"\b(?:deadline|launch date|release date)\s*(?:is|=|:|on|to)?\s*"
-    r"(?P<value>[A-Za-z0-9][A-Za-z0-9 /-]{2,60})",
+    r"\b(?:deadline|launch\s+date|release\s+date|due\s+date)\s*"
+    r"(?:is(?:\s+now)?|=|:|on|to|will\s+be|(?:has\s+)?(?:moved|changed)\s+to|"
+    r"(?:was|is|has\s+been)\s+(?:moved|changed|extended|set)\s+to)\s*(?:on\s+)?"
+    rf"(?P<value>{_DATE})",
     re.IGNORECASE,
 )
 _CONCURRENCY = re.compile(
@@ -50,37 +76,51 @@ _CONCURRENCY = re.compile(
 _CONCURRENT_USERS_BEFORE_LABEL = re.compile(
     r"\b(?P<value>\d[\d,]*)\s+concurrent\s+users\b", re.IGNORECASE
 )
+_PLATFORM = r"(?:android|ios|iphone|ipad|web|windows|macos|mac|linux|desktop|mobile)"
 _PLATFORMS = re.compile(
-    r"\bplatforms?\s*(?:are|is|=|:)?\s*(?P<value>[^.\n]{2,80})",
+    r"\bplatforms?\s*(?:are|is|=|:|to|include|will\s+be)\s*(?:only\s+)?"
+    rf"(?P<value>{_PLATFORM}(?:\s*(?:,|and|&|\+|/|,\s*and)\s*{_PLATFORM})*(?:\s+only)?)\b",
     re.IGNORECASE,
 )
-_DATABASE_NAMES = {
-    "mongodb",
-    "postgresql",
-    "postgres",
-    "mysql",
-    "sqlite",
-    "mariadb",
-    "redis",
-    "dynamodb",
+_LANGUAGES = {
+    "python": "Python",
+    "java": "Java",
+    "javascript": "JavaScript",
+    "typescript": "TypeScript",
+    "c++": "C++",
+    "c#": "C#",
+    "golang": "Go",
+    "go": "Go",
+    "rust": "Rust",
+    "kotlin": "Kotlin",
+    "swift": "Swift",
+    "php": "PHP",
+    "ruby": "Ruby",
+    "dart": "Dart",
 }
-_NON_VALUE_WORDS = {
-    "current",
-    "previous",
-    "old",
-    "new",
-    "what",
-    "which",
-    "did",
-    "we",
-    "and",
-    "is",
-    "was",
-    "were",
-    "the",
-    "a",
-    "an",
-}
+_LANGUAGE_NAME = (
+    r"(?P<name>python|javascript|typescript|java|c\+\+|c#|golang|go|rust|kotlin|swift|php|ruby|"
+    r"dart)(?:\s*(?P<version>\d+(?:\.\d+)*))?(?![\w+#'’])"
+)
+# A choice for the project. "Write merge sort in Python" is a one-off request and stores nothing.
+_LANGUAGE_CHOICE = re.compile(
+    r"\bimplement(?:ation)?\s+(?:the|our|my|everything|it|this|that|all)\b[^.!?]*?\bin\s+"
+    rf"{_LANGUAGE_NAME}"
+    rf"|\b(?:use|using|choose|chose|picked|pick|go\s+with|"
+    rf"going\s+with|switch\s+to|switched\s+to|stick\s+with|stay\s+with)\s+"
+    rf"{_LANGUAGE_NAME.replace('name', 'name2').replace('version', 'version2')}"
+    r"(?=\s*(?:$|[.,;!]|as\b|instead\b|rather\b|from\s+now\b|for\s+(?:the|this|our|my|all)\s+"
+    r"(?:whole\s+|entire\s+)?(?:project|app|application|code|implementation|program|tool)\b))"
+    r"|\blanguage\s+(?:is|=|:|will\s+be|to)\s+(?:now\s+)?"
+    rf"{_LANGUAGE_NAME.replace('name', 'name3').replace('version', 'version3')}",
+    re.IGNORECASE,
+)
+_NEGATED = re.compile(r"(?:\bnot|n['’]t|\bnever|\bavoid|\bstop|\bno longer)\b[^.!?,;]{0,20}$", re.I)
+_STATED_GOAL = re.compile(
+    r"\b(?:our|my|the)\s+(?:(?:current|main|next|project)\s+)?goal\s+(?:now\s+)?is\s+(?:now\s+)?"
+    r"(?:to\s+)?(?P<goal>[^.!?\n]{4,200})",
+    re.IGNORECASE,
+)
 
 
 _PROJECT_KINDS = (
@@ -131,18 +171,19 @@ def extract_durable_memory(
     rules live in optional packs (``domain_rules``) that only run for a matching topic.
     """
 
-    lowered = message.lower()
+    stated = user_statements(message)
+    lowered = stated.lower()
     changes: list[MemoryChange] = []
     current_goal: str | None = None
 
-    changes.extend(_project_state_changes(message))
+    changes.extend(_project_state_changes(stated))
 
     introduced_topic = infer_project_topic(message)
     topic = introduced_topic or current_topic
     if introduced_topic:
         changes.append(MemoryChange(category="topics", text=introduced_topic, action="add"))
 
-    pack_active = projectile_pack_active(lowered, topic, known_topics)
+    pack_active = projectile_pack_active(message.lower(), topic, known_topics)
     if pack_active:
         if not introduced_topic and not (topic and "projectile" in topic.lower()):
             changes.append(
@@ -150,7 +191,7 @@ def extract_durable_memory(
             )
         changes.extend(projectile_changes(lowered, gravity=_gravity_value(lowered), topic=topic))
 
-    language = _implementation_language(lowered)
+    language = _implementation_language(stated)
     if language:
         changes.append(
             MemoryChange(
@@ -161,7 +202,9 @@ def extract_durable_memory(
                 topic=topic,
             )
         )
-    if "use functions" in lowered or ("functions" in lowered and "implement" in lowered):
+    if re.search(r"(?<!not )(?<!n't )\b(?:use|using|with|into)\s+functions\b", lowered) and (
+        "implement" in lowered or "organi" in lowered or topic
+    ):
         changes.append(
             MemoryChange(
                 category="decisions",
@@ -172,7 +215,11 @@ def extract_durable_memory(
             )
         )
 
-    if re.search(r"(?:two|2)\s+decimal(?:\s+places|s)", lowered):
+    if re.search(
+        r"\b(?:all|every|results?|outputs?|answers?|values?|always)\b[^.!?]*"
+        r"\b(?:two|2)\s+decimal(?:\s+places?|s)\b",
+        lowered,
+    ):
         changes.append(
             MemoryChange(
                 category="constraints",
@@ -182,8 +229,10 @@ def extract_durable_memory(
                 topic=topic,
             )
         )
-    if "offline" in lowered and (
-        "fully" in lowered or "completely" in lowered or "work" in lowered
+    if re.search(
+        r"\b(?:must|should|has to|have to|needs? to|will)\b[^.!?]*\boffline\b"
+        r"|\b(?:fully|completely|100%)\s+offline\b|\boffline[- ](?:only|first)\b",
+        lowered,
     ):
         changes.append(
             MemoryChange(
@@ -194,7 +243,12 @@ def extract_durable_memory(
                 topic=topic,
             )
         )
-    if re.search(r"(?:no|without|must\s+not\s+use)\s+(?:any\s+)?(?:external\s+)?apis?", lowered):
+    if re.search(
+        r"\b(?:no|without|avoid|not\s+use|don't\s+use|never\s+use)\s+(?:using\s+)?(?:any\s+)?"
+        r"(?:external|third-party|online|cloud|remote)\s+apis?\b(?!\s+key)"
+        r"|\b(?:must|do|should)\s+not\s+use\s+(?:any\s+)?apis?\b(?!\s+key)",
+        lowered,
+    ):
         changes.append(
             MemoryChange(
                 category="constraints",
@@ -222,7 +276,11 @@ def extract_durable_memory(
                 topic=topic,
             )
         )
-    if "first-year engineering student" in lowered or "first-year programming student" in lowered:
+    if re.search(
+        r"\b(?:readable|understandable|simple|easy|clear|beginner)\b[^.!?]*"
+        r"\bfirst-year\s+(?:engineering|programming)\s+students?\b",
+        lowered,
+    ):
         changes.append(
             MemoryChange(
                 category="constraints",
@@ -236,16 +294,25 @@ def extract_durable_memory(
     # Goal sentences name the *project*, so prefer the stable name (announced in this message, or
     # the first remembered project topic) over the router's per-turn topic, which wobbles
     # ("unit tests for projectile motion", "language and gravity changes").
-    project_topic = introduced_topic or (known_topics[0] if known_topics else None) or topic
+    # A plain subject such as "Python linked list" is not a project and never names a goal.
+    named = topic if topic and topic.lower().split()[-1] in _PROJECT_KINDS else None
+    project_topic = introduced_topic or (known_topics[0] if known_topics else None) or named
     label = project_label(project_topic)
     if pack_active:
         label = PROJECTILE_LABEL  # the domain pack knows what its project is called
     goal_explicit = True
-    if "current goal" in lowered and "unit test" in lowered:
+    stated_goal = _STATED_GOAL.search(stated)
+    if "unit test" in lowered and (stated_goal or "current goal" in lowered):
         current_goal = f"Add unit tests for the {label}."
-    elif "unit tests" in lowered and ("need tests" in lowered or "add unit tests" in lowered):
+    elif stated_goal:
+        goal = stated_goal.group("goal").strip(" ,;:")
+        current_goal = f"{goal[:1].upper()}{goal[1:]}."
+    elif (project_topic or pack_active) and re.search(r"\b(?:need|add unit) tests\b", lowered):
         current_goal = f"Add unit tests for the {label}."
-    elif "implement" in lowered and (topic or "everything we discussed" in lowered):
+        goal_explicit = False
+    elif re.search(
+        r"\bimplement\s+(?:the|our|my|everything|it|this|that|all)\b", lowered
+    ) and (project_topic or pack_active or "everything we discussed" in lowered):
         # A bare request to implement something is only a weak goal signal: it may seed a goal
         # but must never replace an explicitly stated one (see apply_memory_update).
         current_goal = f"Implement the {label}."
@@ -266,11 +333,11 @@ def historical_project_changes(messages: Iterable[str]) -> list[str]:
     languages: list[str] = []
     gravities: list[str] = []
     for message in message_list:
-        lowered = message.lower()
-        language = _implementation_language(lowered)
+        stated = user_statements(message)
+        language = _implementation_language(stated)
         if language and (not languages or languages[-1] != language):
             languages.append(language)
-        gravity = _gravity_value(lowered)
+        gravity = _gravity_value(stated.lower())
         if gravity and (not gravities or gravities[-1] != gravity):
             gravities.append(gravity)
 
@@ -312,57 +379,48 @@ def _project_state_changes(message: str) -> list[MemoryChange]:
 
     budget = _BUDGET.search(message)
     if budget:
-        value = re.sub(r"\s+", "", budget.group("value")).strip(".,")
+        value = re.sub(r"(?<=\D)\s+(?=\d)", "", budget.group("value")).strip(".,")
         changes.append(
             MemoryChange(
                 category="facts",
                 key="project.total_budget",
                 id="project-total-budget",
-                text=f"Project budget = {value}.",
+                text=f"{'Project budget' if budget.group('project') else 'Budget'} = {value}.",
             )
         )
 
     database = _DATABASE.search(message)
     if database:
-        value = database.group("value").strip(" .,!?")
-        if value.lower() not in _NON_VALUE_WORDS:
-            changes.append(
-                MemoryChange(
-                    category="decisions",
-                    key="project.database",
-                    id="project-database",
-                    text=f"Database = {value}.",
-                )
+        changes.append(
+            MemoryChange(
+                category="decisions",
+                key="project.database",
+                id="project-database",
+                text=f"Database = {database.group('value')}.",
             )
+        )
     replacement = _DATABASE_REPLACEMENT.search(message)
-    if replacement and (
-        replacement.group("old").lower() in _DATABASE_NAMES
-        or replacement.group("new").lower() in _DATABASE_NAMES
-        or "database" in message.lower()
-    ):
-        value = replacement.group("new").strip(" .,!?")
+    if replacement:
         changes.append(
             MemoryChange(
                 category="decisions",
                 key="project.database",
                 id="project-database",
                 action="update",
-                text=f"Database = {value}.",
+                text=f"Database = {replacement.group('new')}.",
             )
         )
 
     deadline = _DEADLINE.search(message)
     if deadline:
-        value = deadline.group("value").strip(" .,!?")
-        if value.lower().split()[0] not in _NON_VALUE_WORDS:
-            changes.append(
-                MemoryChange(
-                    category="facts",
-                    key="project.deadline",
-                    id="project-deadline",
-                    text=f"Project deadline = {value}.",
-                )
+        changes.append(
+            MemoryChange(
+                category="facts",
+                key="project.deadline",
+                id="project-deadline",
+                text=f"Project deadline = {deadline.group('value').strip()}.",
             )
+        )
 
     concurrency = _CONCURRENCY.search(message) or _CONCURRENT_USERS_BEFORE_LABEL.search(
         message
@@ -380,21 +438,14 @@ def _project_state_changes(message: str) -> list[MemoryChange]:
 
     platforms = _PLATFORMS.search(message)
     if platforms:
-        value = re.sub(
-            r"^(?:to|on)\s+",
-            "",
-            platforms.group("value").strip(" .,!?"),
-            flags=re.IGNORECASE,
-        )
-        if any(token in value.lower() for token in ("android", "ios", "web", "windows", "macos")):
-            changes.append(
-                MemoryChange(
-                    category="facts",
-                    key="project.platforms",
-                    id="project-platforms",
-                    text=f"Platforms = {value}.",
-                )
+        changes.append(
+            MemoryChange(
+                category="facts",
+                key="project.platforms",
+                id="project-platforms",
+                text=f"Platforms = {platforms.group('value').strip()}.",
             )
+        )
     elif re.search(r"\bandroid\s+only\b", message, re.IGNORECASE):
         changes.append(
             MemoryChange(
@@ -413,12 +464,13 @@ def _gravity_value(message: str) -> str | None:
 
 
 def _implementation_language(message: str) -> str | None:
-    if re.search(r"\bjava\s*21\b", message) and any(
-        marker in message for marker in ("implementation", "language", "code", "use")
-    ):
-        return "Java 21"
-    if "python" in message and any(
-        marker in message for marker in ("implement", "implementation", "in python", "use python")
-    ):
-        return "Python"
-    return None
+    """The language the user chose for the project; the last choice in the message wins."""
+    choice: str | None = None
+    for match in _LANGUAGE_CHOICE.finditer(message):
+        if _NEGATED.search(message[: match.start()]):
+            continue
+        groups = match.groupdict()
+        name = groups["name"] or groups["name2"] or groups["name3"]
+        version = groups["version"] or groups["version2"] or groups["version3"]
+        choice = _LANGUAGES[name.lower()] + (f" {version}" if version else "")
+    return choice

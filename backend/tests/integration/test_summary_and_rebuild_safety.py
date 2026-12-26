@@ -13,7 +13,8 @@ GOOD = '{"summary":"The user is planning a trip to Oslo in June."}'
 def _long_chat(app, turns: int = 6) -> str:
     session_id = app.repository.create_session().id
     for index in range(turns):
-        app.repository.add_message(session_id, role="user", content=f"question {index}")
+        prompt = f"I like tea in question {index}."
+        app.repository.add_message(session_id, role="user", content=prompt)
         app.repository.add_message(session_id, role="assistant", content=f"reply {index}")
     return session_id
 
@@ -134,13 +135,11 @@ async def test_a_failed_rebuild_changes_nothing(chat_app, broken) -> None:
 
 async def test_rebuild_does_not_duplicate_the_memory_history(chat_app) -> None:
     app = chat_app(context_turns=1, summary_trigger_turns=2)
-    app.gateway.memory_json = (
-        '{"changes":[{"category":"facts","text":"Likes tea."}],"memory_worthy":true}'
-    )
-    session_id = _long_chat(app)
+    app.gateway.memory_json = '{"kind":"fact"}'
+    session_id = _long_chat(app, turns=3)
     await app.orchestrator.rebuild_context(session_id)
     await app.orchestrator.rebuild_context(session_id)
-    assert len(app.repository.list_memory_events(session_id)) == 1
+    assert len(app.repository.list_memory_events(session_id)) == 3
 
 
 async def test_rebuild_is_refused_while_the_chat_is_answering(chat_app) -> None:
@@ -180,17 +179,13 @@ async def test_a_damaged_item_does_not_hide_the_rest_of_the_memory(chat_app) -> 
     assert memory.topics == ["Tea"]
 
 
-async def test_one_malformed_change_does_not_discard_the_others(chat_app) -> None:
+async def test_an_unusable_model_reply_stores_nothing(chat_app) -> None:
     app = chat_app()
-    app.gateway.memory_json = (
-        '{"changes":[{"category":"nonsense","text":"x"},{"category":"facts","text":"Likes tea.",'
-        '"topic":"' + "long topic " * 30 + '"}],"memory_worthy":true}'
-    )
+    app.gateway.memory_json = '{"kind":"nonsense"}'
     events = await app.send("I like drinking tea in the morning")
     session_id = events[0]["data"]["session_id"]
     await app.settle(session_id)
-    facts = app.orchestrator.context_memory.get(session_id).memory.facts
-    assert [item.text for item in facts] == ["Likes tea."]
+    assert app.orchestrator.context_memory.get(session_id).memory.is_empty()
 
 
 async def test_rebuild_waits_out_running_maintenance(chat_app) -> None:
