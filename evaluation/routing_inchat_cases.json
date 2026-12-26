@@ -1,0 +1,642 @@
+[
+  {
+    "id": "chat-photos-01",
+    "prompt": "Make it skip files that are already renamed.",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-02",
+    "prompt": "Do the same in Bash.",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-03",
+    "prompt": "Why do you use os.rename there?",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-04",
+    "prompt": "Add a progress bar.",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-05",
+    "prompt": "What is 15 times 24?",
+    "expected": "stem",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-06",
+    "prompt": "How long does light from the Sun take to reach us?",
+    "expected": "stem",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-07",
+    "prompt": "If a photo takes 4 MB, how much space do 250 photos need?",
+    "expected": "stem",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-08",
+    "prompt": "Suggest a name for my photo blog.",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-09",
+    "prompt": "Write a short thank-you note to my neighbour.",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-10",
+    "prompt": "What should I cook tonight with rice and eggs?",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-photos-11",
+    "prompt": "Which hobby should I mention on my CV, hiking or chess?",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Write a Python script that renames my photos by the date they were taken."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a script that reads each photo's date and renames the file:\n\n```python\nimport os\nfrom datetime import datetime\n\nfor name in os.listdir('photos'):\n    path = os.path.join('photos', name)\n    taken = datetime.fromtimestamp(os.path.getmtime(path))\n    os.rename(path, os.path.join('photos', taken.strftime('%Y-%m-%d_%H%M%S') + '.jpg'))\n```\n\nIt goes through the folder and gives every file a new name."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-01",
+    "prompt": "Now write a test for it.",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-02",
+    "prompt": "It throws an error when the cart is empty.",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-03",
+    "prompt": "Convert that to TypeScript.",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-04",
+    "prompt": "Can you shorten it?",
+    "expected": "coding",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-05",
+    "prompt": "A jacket costs 80 euros with 15% off. What is the final price?",
+    "expected": "stem",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-06",
+    "prompt": "Why does ice float on water?",
+    "expected": "stem",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-07",
+    "prompt": "How do I politely decline an invitation?",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-08",
+    "prompt": "Tell me a fun fact about Portugal.",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-cart-09",
+    "prompt": "What are the pros and cons of working from home?",
+    "expected": "conversation",
+    "previous_expert": "coding",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Create a React component for a shopping cart."
+      },
+      {
+        "role": "assistant",
+        "content": "Certainly! This component lists the items and shows the total:\n\n```jsx\nexport function Cart({ items, onRemove }) {\n  const total = items.reduce((sum, item) => sum + item.price, 0);\n  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;\n}\n```\n\nPass the items and a function that removes one."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-01",
+    "prompt": "What if the solution is 8%?",
+    "expected": "stem",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-02",
+    "prompt": "Show the steps again.",
+    "expected": "stem",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-03",
+    "prompt": "And for 3 litres?",
+    "expected": "stem",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-04",
+    "prompt": "Explain that more simply.",
+    "expected": "stem",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-05",
+    "prompt": "Write a Python function for this calculation.",
+    "expected": "coding",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-06",
+    "prompt": "How do I undo my last git commit?",
+    "expected": "coding",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-07",
+    "prompt": "Why is my CSS grid not centred?",
+    "expected": "coding",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-08",
+    "prompt": "Recommend a film for a rainy evening.",
+    "expected": "conversation",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-09",
+    "prompt": "Write a birthday message for my aunt.",
+    "expected": "conversation",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-salt-10",
+    "prompt": "How can I get better at small talk?",
+    "expected": "conversation",
+    "previous_expert": "stem",
+    "recent": [
+      {
+        "role": "user",
+        "content": "How many grams of salt are in 2 litres of a 5% salt solution?"
+      },
+      {
+        "role": "assistant",
+        "content": "A 5% solution has 5 g of salt in every 100 ml.\n\n2 litres = 2000 ml\nSalt = 5 / 100 × 2000 = 100 g\n\nSo there are 100 grams of salt in the solution."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-01",
+    "prompt": "Make it three days instead.",
+    "expected": "conversation",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-02",
+    "prompt": "Can you make that shorter?",
+    "expected": "conversation",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-03",
+    "prompt": "What about travelling with kids?",
+    "expected": "conversation",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-04",
+    "prompt": "Add a place for lunch.",
+    "expected": "conversation",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-05",
+    "prompt": "The train covers 570 km in 3 hours. What is its average speed?",
+    "expected": "stem",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-06",
+    "prompt": "Convert 35 degrees Celsius to Fahrenheit.",
+    "expected": "stem",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-07",
+    "prompt": "How do vaccines work?",
+    "expected": "stem",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-08",
+    "prompt": "Write a JavaScript function that sorts these places by distance.",
+    "expected": "coding",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-09",
+    "prompt": "What does a 404 error mean?",
+    "expected": "coding",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  },
+  {
+    "id": "chat-rome-10",
+    "prompt": "How do I read a CSV file in pandas?",
+    "expected": "coding",
+    "previous_expert": "conversation",
+    "recent": [
+      {
+        "role": "user",
+        "content": "Help me plan a weekend in Rome."
+      },
+      {
+        "role": "assistant",
+        "content": "Here is a relaxed plan. Saturday: start at the Colosseum, walk through the Roman Forum, and have dinner in Trastevere. Sunday: visit the Vatican Museums early, then see the Trevi Fountain and the Pantheon in the afternoon."
+      }
+    ]
+  }
+]
