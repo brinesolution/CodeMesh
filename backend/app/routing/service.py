@@ -3,6 +3,7 @@ import re
 import time
 
 from app.config import Settings
+from app.context.tokens import fit_tokens
 from app.core.errors import RouterFailure
 from app.models.gateway import ModelGateway
 from app.models.registry import ModelRegistry, ModelSpec
@@ -161,7 +162,11 @@ def _is_followup(message: str) -> bool:
     return len(message.split()) <= 14 and bool(_FOLLOWUP_WORDS.search(message))
 
 
+ROUTED_TOKENS = 1500  # the start and the end of a long message are enough to classify it
+
+
 def _router_user_prompt(message: str, recent: list[dict[str, str]] | None) -> str:
+    message = fit_tokens(message, ROUTED_TOKENS)
     if not recent:
         return message
     lines = [f"{item['role']}: {item['content'][:240]}" for item in recent[-4:]]

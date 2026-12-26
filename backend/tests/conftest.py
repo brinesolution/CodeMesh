@@ -31,7 +31,7 @@ class FakeGateway:
         for marker, payload in (
             ("Name the subject", self.topic_json),
             ("Sort one sentence", self.memory_json),
-            ("summar", self.summary_json),
+            ("session summarizer", self.summary_json),
         ):
             if marker in system:
                 if isinstance(payload, Exception):

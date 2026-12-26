@@ -7,9 +7,15 @@ from app.config import Settings
 from app.context.extraction import historical_project_changes
 from app.context.intelligence import ContextIntelligence
 from app.context.notes import candidate_sentences
-from app.context.schemas import ContextAnalysis, ContextIntelligenceSettings, SessionContextState
+from app.context.schemas import (
+    ContextAnalysis,
+    ContextIntelligenceSettings,
+    SessionContextState,
+    SpecialistContext,
+)
 from app.context.service import ContextMemoryService, MemoryEventData
 from app.context.settings import ContextSettingsService
+from app.context.tokens import estimate_messages, estimate_tokens
 from app.core.context_manager import ContextManager
 from app.core.errors import (
     CodeMeshError,
@@ -18,6 +24,7 @@ from app.core.errors import (
     SessionBusy,
     SessionNotFound,
 )
+from app.experts.base import ExpertDefinition
 from app.experts.registry import get_expert
 from app.models.gateway import GenerationOptions, ModelGateway
 from app.models.lifecycle import ModelLifecycle
@@ -34,6 +41,8 @@ from app.validation.code import validate_python_response
 from app.validation.stem import validate_stem_response
 
 logger = logging.getLogger(__name__)
+
+INSTRUCTION_TOKENS = 200  # room for the specialist instructions next to the message
 
 
 class Orchestrator:
@@ -298,14 +307,9 @@ class Orchestrator:
                 "data": {"code": "EMPTY_MESSAGE", "message": "Message cannot be empty."},
             }
             return
-        if len(message) > self.settings.max_prompt_chars:
-            yield {
-                "type": "error",
-                "data": {
-                    "code": "INPUT_TOO_LONG",
-                    "message": "Message exceeds the local input limit.",
-                },
-            }
+        too_long = self._input_too_long(message)
+        if too_long is not None:
+            yield {"type": "error", "data": {"code": "INPUT_TOO_LONG", "message": too_long}}
             return
 
         session_id = self.ensure_session(session_id, mode)
@@ -370,16 +374,15 @@ class Orchestrator:
                 "data": {"state": "model_loading", "model": expert_model.model},
             }
             model_switch_latency = await self.lifecycle.prepare_specialist(expert_model.model)
-            context_package = self.context.build_specialist_context(
+            context_package, prompt_messages = self._build_prompt(
                 session_id,
-                expert.context_char_limit,
+                expert,
                 message,
                 analysis,
                 context_settings=effective_context_settings,
                 current_message_id=user_message.id,
             )
             context_state_snapshot = self.context_memory.get(session_id)
-            prompt_messages = context_package.to_messages(expert.system_prompt)
             context_metadata = {
                 "session_id": session_id,
                 "mode": route.mode,
@@ -414,7 +417,7 @@ class Orchestrator:
             async for chunk in self.gateway.stream(
                 model=expert_model.model,
                 messages=prompt_messages,
-                options=self._generation_options(expert.temperature),
+                options=self._generation_options(expert.temperature, prompt_messages),
             ):
                 if chunk.thinking and not thinking_shown and not parts:
                     thinking_shown = True
@@ -838,11 +841,65 @@ class Orchestrator:
                 break
         return [{"role": item.role, "content": item.content} for item in rows], previous
 
-    def _generation_options(self, temperature: float) -> GenerationOptions:
+    @property
+    def _prompt_tokens(self) -> int:
+        """How much of the window the prompt may use; the rest is kept for the answer."""
+        window = self.settings.specialist_num_ctx
+        return window - min(self.settings.max_new_tokens, max(512, window // 3))
+
+    def _input_too_long(self, message: str) -> str | None:
+        limit = self.settings.max_prompt_chars
+        if len(message) > limit:
+            return f"This message has {len(message):,} characters; the limit is {limit:,}."
+        if estimate_tokens(message) + INSTRUCTION_TOKENS > self._prompt_tokens:
+            # Digits, symbols and non-Latin scripts need far more tokens per character.
+            return "This message is too long for the local model to read. Please split it up."
+        return None
+
+    def _build_prompt(
+        self,
+        session_id: str,
+        expert: ExpertDefinition,
+        message: str,
+        analysis: ContextAnalysis,
+        *,
+        context_settings: ContextIntelligenceSettings,
+        current_message_id: int,
+    ) -> tuple[SpecialistContext, list[dict[str, str]]]:
+        """The specialist prompt, with less background when it would not fit the window."""
+        limit = expert.context_char_limit
+        fixed = estimate_messages(
+            [{"content": expert.system_prompt}, {"content": message}]
+        )
+        while True:
+            package = self.context.build_specialist_context(
+                session_id,
+                limit,
+                message,
+                analysis,
+                context_settings=context_settings,
+                current_message_id=current_message_id,
+            )
+            messages = package.to_messages(expert.system_prompt)
+            needed = estimate_messages(messages)
+            background = limit - len(message)
+            if needed <= self._prompt_tokens or background <= 0:
+                return package, messages
+            share = max(0.0, (self._prompt_tokens - fixed) / max(1, needed - fixed))
+            background = int(background * min(share, 0.9) * 0.95)
+            limit = len(message) + (background if background >= 200 else 0)
+
+    def _generation_options(
+        self, temperature: float, messages: list[dict[str, str]]
+    ) -> GenerationOptions:
+        window = self.settings.specialist_num_ctx
         return GenerationOptions(
             temperature=temperature,
-            num_ctx=self.settings.specialist_num_ctx,
-            num_predict=self.settings.max_new_tokens,
+            num_ctx=window,
+            # Past the window Ollama would drop the start of the prompt while it is answering.
+            num_predict=max(
+                256, min(self.settings.max_new_tokens, window - estimate_messages(messages))
+            ),
             think=False if self.settings.specialist_thinking == "off" else None,
         )
 
@@ -874,13 +931,15 @@ class Orchestrator:
                 ),
             },
         ]
+        if estimate_messages(messages) > self._prompt_tokens:
+            return None  # the failed answer does not fit next to the question any more
         think = ThinkFilter()
         parts: list[str] = []
         try:
             async for chunk in self.gateway.stream(
                 model=model,
                 messages=messages,
-                options=self._generation_options(min(temperature, 0.1)),
+                options=self._generation_options(min(temperature, 0.1), messages),
             ):
                 if chunk.text:
                     parts.append(think.feed(chunk.text))

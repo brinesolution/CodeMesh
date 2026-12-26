@@ -25,12 +25,12 @@ from app.context.schemas import (
     SessionContextState,
     SummaryUpdate,
 )
-from app.context.text import truncate_middle
+from app.context.tokens import fit_tokens
 from app.models.gateway import ModelGateway
 from app.models.registry import ModelRegistry
 
 T = TypeVar("T")
-TOPIC_SOURCE_CHARS = 1200
+TOPIC_SOURCE_TOKENS = 400
 _CATEGORY_OF_KIND: dict[str, MemoryCategory] = {
     "fact": "facts",
     "decision": "decisions",
@@ -83,7 +83,7 @@ class ContextIntelligence:
             return project
         return await self._structured(
             TOPIC_SYSTEM_PROMPT,
-            truncate_middle(message, TOPIC_SOURCE_CHARS),
+            fit_tokens(message, TOPIC_SOURCE_TOKENS),
             _parse_topic,
             timeout_seconds=self.settings.context_analysis_timeout_seconds,
             structured=TOPIC_SCHEMA,

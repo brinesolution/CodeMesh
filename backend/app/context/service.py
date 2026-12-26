@@ -22,13 +22,14 @@ from app.context.schemas import (
     SummaryUpdate,
 )
 from app.context.text import truncate_middle
+from app.context.tokens import estimate_tokens
 from app.persistence.repository import ChatRepository
 from app.persistence.tables import ChatMessage
 
 logger = logging.getLogger(__name__)
 
 SUMMARY_MESSAGE_CHARS = 1500  # longer messages are shortened in the middle for the summarizer
-SUMMARY_BATCH_MIN_CHARS = 2500
+SUMMARY_BATCH_MIN_TOKENS = 700
 
 
 @dataclass(frozen=True)
@@ -424,12 +425,14 @@ class ContextMemoryService:
         candidates = unsummarized[:-recent_message_count]
         if len(candidates) < 2:
             return None
-        # Roughly three characters per token, after room for the reply and the instructions.
-        window_chars = 3 * (self.settings.structured_num_ctx - 1300)
-        budget = max(SUMMARY_BATCH_MIN_CHARS, window_chars - len(state.summary))
+        # What the summarizer's window leaves after its reply and the instructions.
+        budget = max(
+            SUMMARY_BATCH_MIN_TOKENS,
+            self.settings.structured_num_ctx - 1300 - estimate_tokens(state.summary),
+        )
         selected: list[ChatMessage] = []
         for message in candidates:
-            budget -= min(len(message.content), SUMMARY_MESSAGE_CHARS)
+            budget -= estimate_tokens(truncate_middle(message.content, SUMMARY_MESSAGE_CHARS))
             if budget < 0 and len(selected) >= 2:
                 break
             selected.append(message)

@@ -85,7 +85,7 @@ async def test_input_limit_is_rejected_before_model_call(tmp_path) -> None:
             "type": "error",
             "data": {
                 "code": "INPUT_TOO_LONG",
-                "message": "Message exceeds the local input limit.",
+                "message": "This message has 1,001 characters; the limit is 1,000.",
             },
         }
     ]
