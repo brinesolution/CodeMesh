@@ -5,6 +5,7 @@ from app.context.extraction import historical_project_changes
 from app.context.relevance import best_matches, references_pending_work
 from app.context.schemas import ContextAnalysis, ContextIntelligenceSettings, SpecialistContext
 from app.context.service import ContextMemoryService
+from app.context.text import truncate_middle
 from app.persistence.repository import ChatRepository
 from app.persistence.tables import ChatMessage
 
@@ -18,18 +19,6 @@ RECALL_SCAN_LIMIT = 400  # most recent messages searched for relevant older turn
 RECALL_MAX_MESSAGES = 3
 RECALL_MESSAGE_CHARS = 700
 MIN_MESSAGE_CHARS = 800  # per-message cap never drops below this
-
-
-def truncate_middle(text: str, limit: int) -> str:
-    """Keep the start and end of an oversized message instead of dropping it entirely."""
-    if limit <= 0 or len(text) <= limit:
-        return text
-    omitted = len(text) - limit
-    marker = f"\n…[{omitted} characters omitted]…\n"
-    keep = max(0, limit - len(marker))
-    head = int(keep * 0.6)
-    tail = keep - head
-    return f"{text[:head]}{marker}{text[len(text) - tail :] if tail else ''}"
 
 
 def _fit_summary(summary: str, cap: int) -> str:

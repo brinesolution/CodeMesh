@@ -1,6 +1,7 @@
 import json
+import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -8,21 +9,40 @@ from app.config import Settings
 from app.context.extraction import extract_durable_memory, historical_project_changes
 from app.context.relevance import references_overview, references_pending_work, score_documents
 from app.context.schemas import (
+    MEMORY_ITEMS_CEILING,
+    SUMMARY_CHARS_CEILING,
     ContextAnalysis,
     MemoryChange,
+    MemoryItem,
     MemoryUpdate,
     SessionContextState,
     StructuredMemory,
     SummaryUpdate,
 )
+from app.context.text import truncate_middle
 from app.persistence.repository import ChatRepository
 from app.persistence.tables import ChatMessage
+
+logger = logging.getLogger(__name__)
+
+SUMMARY_MESSAGE_CHARS = 1500  # longer messages are shortened in the middle for the summarizer
+SUMMARY_BATCH_MIN_CHARS = 2500
 
 
 @dataclass(frozen=True)
 class SummaryBatch:
     messages: list[ChatMessage]
     through_message_id: int
+
+    @property
+    def lines(self) -> list[str]:
+        return [
+            f"{item.role}: {truncate_middle(item.content, SUMMARY_MESSAGE_CHARS)}"
+            for item in self.messages
+        ]
+
+
+ITEM_CATEGORIES = ("facts", "decisions", "constraints", "preferences", "open_tasks")
 
 
 @dataclass(frozen=True)
@@ -32,6 +52,7 @@ class MemoryEventData:
     event_type: str
     old_value: str | None
     new_value: str | None
+    source_message_id: int | None = None
 
 
 class ContextMemoryService:
@@ -58,14 +79,10 @@ class ContextMemoryService:
         row = self.repository.get_session_context(session_id)
         if row is None:
             return SessionContextState()
-        try:
-            memory = StructuredMemory.model_validate_json(row.memory_json or "{}")
-        except (ValueError, TypeError, json.JSONDecodeError):
-            memory = StructuredMemory()
         return SessionContextState(
-            summary=row.summary or "",
+            summary=(row.summary or "")[:SUMMARY_CHARS_CEILING],
             summary_through_message_id=row.summary_through_message_id,
-            memory=memory,
+            memory=self._load_memory(session_id, row.memory_json),
             current_topic=row.current_topic,
             updated_at=row.updated_at.isoformat() if row.updated_at else None,
             version=max(1, row.version),
@@ -74,23 +91,76 @@ class ContextMemoryService:
             last_summary_model=row.last_summary_model,
         )
 
-    def reset(self, session_id: str) -> SessionContextState:
-        """Clear only derived context; the raw messages remain untouched."""
-        state = SessionContextState()
-        return self._save(session_id, state)
+    @staticmethod
+    def _load_memory(session_id: str, stored: str | None) -> StructuredMemory:
+        """Read stored memory, keeping every readable item when part of the record is damaged.
+
+        The next update saves what was read here, so returning nothing would erase everything.
+        """
+        try:
+            return StructuredMemory.model_validate_json(stored or "{}")
+        except ValueError:
+            logger.warning("stored_memory_damaged session_id=%s", session_id)
+        try:
+            raw = json.loads(stored or "{}")
+        except ValueError:
+            return StructuredMemory()
+        memory = StructuredMemory()
+        if not isinstance(raw, dict):
+            return memory
+        for category in ITEM_CATEGORIES:
+            values = raw.get(category)
+            for value in values[-MEMORY_ITEMS_CEILING:] if isinstance(values, list) else []:
+                try:
+                    getattr(memory, category).append(MemoryItem.model_validate(value))
+                except ValueError:
+                    continue
+        topics, goal = raw.get("topics"), raw.get("current_goal")
+        if isinstance(topics, list):
+            memory.topics = [item for item in topics if isinstance(item, str)][
+                -MEMORY_ITEMS_CEILING:
+            ]
+        memory.current_goal = goal[:400] if isinstance(goal, str) else None
+        return memory
+
+    def replace(
+        self, session_id: str, state: SessionContextState, events: list[MemoryEventData]
+    ) -> None:
+        """Swap in a completely re-derived context and its history in one transaction."""
+        self.repository.replace_session_context(
+            session_id,
+            context=self._row_values(state),
+            events=[
+                {
+                    "memory_id": event.memory_id,
+                    "category": event.category,
+                    "event_type": event.event_type,
+                    "old_value": event.old_value,
+                    "new_value": event.new_value,
+                    "source_message_id": event.source_message_id,
+                }
+                for event in events
+            ],
+        )
 
     def record_analysis(
         self, session_id: str, analysis: ContextAnalysis, router_model: str | None
     ) -> SessionContextState:
-        state = self.get(session_id)
-        updated = state.model_copy(
+        return self._save(
+            session_id, self.with_analysis(self.get(session_id), analysis, router_model)
+        )
+
+    @staticmethod
+    def with_analysis(
+        state: SessionContextState, analysis: ContextAnalysis, router_model: str | None
+    ) -> SessionContextState:
+        return state.model_copy(
             update={
                 "current_topic": analysis.topic or state.current_topic,
                 "last_router_model": router_model or state.last_router_model,
                 "version": state.version + 1,
             }
         )
-        return self._save(session_id, updated)
 
     def apply_memory_update(
         self,
@@ -102,8 +172,40 @@ class ContextMemoryService:
         source_text: str | None = None,
     ) -> SessionContextState:
         state = self.get(session_id)
-        if self.is_trivial(source_text):
+        updated, events = self.with_memory_update(
+            state,
+            update,
+            source_message_id=source_message_id,
+            router_model=router_model,
+            source_text=source_text,
+        )
+        if updated is state:
             return state
+        saved = self._save(session_id, updated)
+        for event in events:
+            self.repository.add_memory_event(
+                session_id,
+                memory_id=event.memory_id,
+                category=event.category,
+                event_type=event.event_type,
+                old_value=event.old_value,
+                new_value=event.new_value,
+                source_message_id=event.source_message_id,
+            )
+        return saved
+
+    def with_memory_update(
+        self,
+        state: SessionContextState,
+        update: MemoryUpdate,
+        *,
+        source_message_id: int,
+        router_model: str | None,
+        source_text: str | None = None,
+    ) -> tuple[SessionContextState, list[MemoryEventData]]:
+        """The state after ``update`` plus what changed; the same state when nothing did."""
+        if self.is_trivial(source_text):
+            return state, []
 
         deterministic = extract_durable_memory(
             source_text or "",
@@ -117,14 +219,14 @@ class ContextMemoryService:
                 memory_worthy=True,
             )
         if not update.memory_worthy:
-            return state
+            return state, []
 
         memory = state.memory.model_copy(deep=True)
         events: list[MemoryEventData] = []
         for change in update.changes:
             event = self._apply_change(memory, change, source_message_id)
             if event is not None:
-                events.append(event)
+                events.append(replace(event, source_message_id=source_message_id))
         goal = deterministic.current_goal
         if goal and not deterministic.goal_explicit and memory.current_goal:
             goal = None  # a weak "implement ..." signal must not replace an explicit goal
@@ -141,18 +243,7 @@ class ContextMemoryService:
                 "version": state.version + 1,
             }
         )
-        saved = self._save(session_id, updated)
-        for event in events:
-            self.repository.add_memory_event(
-                session_id,
-                memory_id=event.memory_id,
-                category=event.category,
-                event_type=event.event_type,
-                old_value=event.old_value,
-                new_value=event.new_value,
-                source_message_id=source_message_id,
-            )
-        return saved
+        return updated, events
 
     def apply_summary_update(
         self,
@@ -162,9 +253,34 @@ class ContextMemoryService:
         through_message_id: int,
         router_model: str | None,
     ) -> SessionContextState:
-        state = self.get(session_id)
-        summary = update.summary.strip()[: self.settings.summary_max_chars]
-        history = historical_project_changes(self.repository.user_message_contents(session_id))
+        updated = self.with_summary_update(
+            self.get(session_id),
+            update,
+            through_message_id=through_message_id,
+            router_model=router_model,
+            history=historical_project_changes(
+                self.repository.user_message_contents(session_id)
+            ),
+        )
+        return self._save(session_id, updated)
+
+    def with_summary_update(
+        self,
+        state: SessionContextState,
+        update: SummaryUpdate,
+        *,
+        through_message_id: int,
+        router_model: str | None,
+        history: list[str],
+    ) -> SessionContextState:
+        previous = state.summary.split("\nHISTORICAL PROJECT CHANGES:", 1)[0].strip()
+        summary = update.summary.strip()
+        if len(previous) >= 400 and len(summary) < len(previous) / 4:
+            # A small model sometimes returns only the newest part. Keep what was known before.
+            combined = f"{previous}\n{summary}".strip()
+            if len(combined) <= self.settings.summary_max_chars:
+                summary = combined
+        summary = summary[: self.settings.summary_max_chars]
         if history:
             base_summary = summary.split("\nHISTORICAL PROJECT CHANGES:", 1)[0].rstrip()
             history_section = "\nHISTORICAL PROJECT CHANGES:\n" + "\n".join(
@@ -172,7 +288,7 @@ class ContextMemoryService:
             )
             available = max(0, self.settings.summary_max_chars - len(history_section))
             summary = f"{base_summary[:available].rstrip()}{history_section}".strip()
-        updated = state.model_copy(
+        return state.model_copy(
             update={
                 "summary": summary,
                 "summary_through_message_id": through_message_id,
@@ -181,12 +297,18 @@ class ContextMemoryService:
                 "version": state.version + 1,
             }
         )
-        return self._save(session_id, updated)
 
-    def summary_batch(self, session_id: str) -> SummaryBatch | None:
+    def summary_batch(
+        self, session_id: str, state: SessionContextState | None = None
+    ) -> SummaryBatch | None:
+        """The oldest messages that left the recent window and are not summarized yet.
+
+        Bounded so that a backlog (a long chat, or an earlier failed summary) still fits the
+        summarizer's context window; the rest follows after later turns.
+        """
         if self.repository.count_user_messages(session_id) < self.settings.summary_trigger_turns:
             return None
-        state = self.get(session_id)
+        state = state or self.get(session_id)
         # Only the not-yet-summarized tail is loaded, so the cost per turn stays flat.
         unsummarized = self.repository.messages_after(session_id, state.summary_through_message_id)
         recent_message_count = self.settings.context_turns * 2
@@ -195,7 +317,16 @@ class ContextMemoryService:
         candidates = unsummarized[:-recent_message_count]
         if len(candidates) < 2:
             return None
-        return SummaryBatch(candidates, candidates[-1].id)
+        # Roughly three characters per token, after room for the reply and the instructions.
+        window_chars = 3 * (self.settings.structured_num_ctx - 1300)
+        budget = max(SUMMARY_BATCH_MIN_CHARS, window_chars - len(state.summary))
+        selected: list[ChatMessage] = []
+        for message in candidates:
+            budget -= min(len(message.content), SUMMARY_MESSAGE_CHARS)
+            if budget < 0 and len(selected) >= 2:
+                break
+            selected.append(message)
+        return SummaryBatch(selected, selected[-1].id)
 
     _CATEGORY_WEIGHT = {
         "constraints": 1.5,
@@ -278,7 +409,7 @@ class ContextMemoryService:
         return [item for _, _, item in scored]
 
     def context_view(self, session_id: str) -> dict[str, object] | None:
-        if self.repository.get_session(session_id) is None:
+        if self.repository.get_session(session_id, include_messages=False) is None:
             return None
         state = self.get(session_id)
         return {
@@ -382,7 +513,7 @@ class ContextMemoryService:
                 old_value=old_item.text,
                 new_value=change.text.strip(),
             )
-        items.append(type(items[0]).model_validate(item) if items else _memory_item(item))
+        items.append(MemoryItem.model_validate(item))
         return MemoryEventData(
             memory_id=item_id,
             category=change.category,
@@ -414,23 +545,26 @@ class ContextMemoryService:
         return None
 
     def _cap_memory(self, memory: StructuredMemory) -> None:
-        for category in ("facts", "decisions", "constraints", "preferences", "open_tasks"):
+        for category in ITEM_CATEGORIES:
             limit = getattr(self.settings, f"memory_max_{category}")
             setattr(memory, category, getattr(memory, category)[-limit:])
         memory.topics = memory.topics[-self.settings.memory_max_topics :]
 
+    @staticmethod
+    def _row_values(state: SessionContextState) -> dict[str, object]:
+        return {
+            "summary": state.summary,
+            "summary_through_message_id": state.summary_through_message_id,
+            "memory_json": state.memory.model_dump_json(),
+            "current_topic": state.current_topic,
+            "version": state.version,
+            "last_router_model": state.last_router_model,
+            "last_memory_model": state.last_memory_model,
+            "last_summary_model": state.last_summary_model,
+        }
+
     def _save(self, session_id: str, state: SessionContextState) -> SessionContextState:
-        saved = self.repository.save_session_context(
-            session_id,
-            summary=state.summary,
-            summary_through_message_id=state.summary_through_message_id,
-            memory_json=state.memory.model_dump_json(),
-            current_topic=state.current_topic,
-            version=state.version,
-            last_router_model=state.last_router_model,
-            last_memory_model=state.last_memory_model,
-            last_summary_model=state.last_summary_model,
-        )
+        saved = self.repository.save_session_context(session_id, **self._row_values(state))
         if saved is not None and saved.updated_at is not None:
             return state.model_copy(update={"updated_at": saved.updated_at.isoformat()})
         return state
@@ -443,11 +577,3 @@ class ContextMemoryService:
     def _has_explicit_goal_signal(text: str | None) -> bool:
         lowered = (text or "").lower()
         return any(marker in lowered for marker in ("current goal", "goal is", "we need to"))
-
-
-def _memory_item(values: dict[str, object]):
-    from app.context.schemas import MemoryItem
-
-    if values.get("id") is None:
-        values = {key: value for key, value in values.items() if key != "id"}
-    return MemoryItem.model_validate(values)

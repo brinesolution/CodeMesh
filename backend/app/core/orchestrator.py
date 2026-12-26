@@ -4,12 +4,19 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 from app.config import Settings
+from app.context.extraction import historical_project_changes
 from app.context.intelligence import ContextIntelligence
-from app.context.schemas import ContextAnalysis, ContextIntelligenceSettings
-from app.context.service import ContextMemoryService
+from app.context.schemas import ContextAnalysis, ContextIntelligenceSettings, SessionContextState
+from app.context.service import ContextMemoryService, MemoryEventData
 from app.context.settings import ContextSettingsService
 from app.core.context_manager import ContextManager
-from app.core.errors import CodeMeshError, EmptyModelResponse
+from app.core.errors import (
+    CodeMeshError,
+    ContextRebuildFailed,
+    EmptyModelResponse,
+    SessionBusy,
+    SessionNotFound,
+)
 from app.experts.registry import get_expert
 from app.models.gateway import GenerationOptions, ModelGateway
 from app.models.lifecycle import ModelLifecycle
@@ -80,18 +87,42 @@ class Orchestrator:
         self._maintenance_locks.clear()
 
     async def rebuild_context(self, session_id: str) -> dict[str, object]:
-        """Rebuild derived context from durable raw messages without rewriting them."""
-        if self.repository.get_session(session_id) is None:
-            raise ValueError("Session not found")
+        """Rebuild derived context from durable raw messages without rewriting them.
+
+        Everything is derived in memory and saved once at the end, so a rebuild that fails or is
+        cancelled leaves the existing memory and summary exactly as they were.
+        """
+        if self.repository.get_session(session_id, include_messages=False) is None:
+            raise SessionNotFound("Session not found")
         context_settings = self.context_settings.effective(self.context_settings.get())
         if not context_settings.shared_context_enabled:
             return self.context_memory.context_view(session_id) or {}
-        self.context_memory.reset(session_id)
+        if not await self._claim_session(session_id):
+            raise SessionBusy("This conversation is still answering. Try again when it is done.")
+        try:
+            await self._cancel_maintenance(session_id)
+            state, events = await self._rederive_context(session_id, context_settings)
+            self.context_memory.replace(session_id, state, events)
+        finally:
+            self._active_streams.discard(session_id)
+        return self.context_memory.context_view(session_id) or {}
+
+    async def _cancel_maintenance(self, session_id: str) -> None:
+        task = self._maintenance_tasks.get(session_id)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _rederive_context(
+        self, session_id: str, context_settings: ContextIntelligenceSettings
+    ) -> tuple[SessionContextState, list[MemoryEventData]]:
+        state = SessionContextState()
+        events: list[MemoryEventData] = []
+        memory_calls = memory_failures = 0
         messages = self.repository.all_messages(session_id)
         for index, message in enumerate(messages):
             if message.role != "user":
                 continue
-            state = self.context_memory.get(session_id)
             recent = [
                 {"role": item.role, "content": item.content}
                 for item in messages[max(0, index - self.settings.context_turns * 2) : index]
@@ -103,7 +134,7 @@ class Orchestrator:
                 reference_resolution_enabled=context_settings.reference_resolution_enabled,
                 smart_context_analysis_enabled=context_settings.smart_context_analysis_enabled,
             )
-            self.context_memory.record_analysis(session_id, analysis, router_model)
+            state = self.context_memory.with_analysis(state, analysis, router_model)
             if index + 1 >= len(messages) or messages[index + 1].role != "assistant":
                 continue
             assistant = messages[index + 1]
@@ -112,35 +143,47 @@ class Orchestrator:
                 or ContextMemoryService.is_trivial(message.content)
             ):
                 continue
-            state = self.context_memory.get(session_id)
-            update, _, memory_model, _ = await self.context_intelligence.update_memory(
+            update, _, memory_model, failed = await self.context_intelligence.update_memory(
                 state, message.content, assistant.content, message.id
             )
-            self.context_memory.apply_memory_update(
-                session_id,
+            memory_calls += 1
+            memory_failures += failed
+            state, changed = self.context_memory.with_memory_update(
+                state,
                 update,
                 source_message_id=message.id,
                 router_model=memory_model,
                 source_text=message.content,
             )
+            events.extend(changed)
+        if memory_calls and memory_failures == memory_calls:
+            raise ContextRebuildFailed(
+                "The local router model did not respond, so nothing was changed."
+            )
 
+        history = historical_project_changes(self.repository.user_message_contents(session_id))
         while context_settings.rolling_summary_enabled:
-            batch = self.context_memory.summary_batch(session_id)
+            batch = self.context_memory.summary_batch(session_id, state)
             if batch is None:
                 break
-            state = self.context_memory.get(session_id)
-            summary_update, _, summary_model, _ = await self.context_intelligence.update_summary(
-                state,
-                [f"{item.role}: {item.content}" for item in batch.messages],
-                batch.through_message_id,
+            summary_update, _, summary_model, failed = (
+                await self.context_intelligence.update_summary(
+                    state, batch.lines, batch.through_message_id
+                )
             )
-            self.context_memory.apply_summary_update(
-                session_id,
+            if failed:
+                raise ContextRebuildFailed(
+                    "The local router model could not summarize this conversation, so nothing "
+                    "was changed."
+                )
+            state = self.context_memory.with_summary_update(
+                state,
                 summary_update,
                 through_message_id=batch.through_message_id,
                 router_model=summary_model,
+                history=history,
             )
-        return self.context_memory.context_view(session_id) or {}
+        return state, events
 
     async def stream_chat(
         self, *, message: str, mode: str, session_id: str | None, regenerate: bool = False
@@ -708,7 +751,7 @@ class Orchestrator:
                     router_model=model,
                     source_text=user_message,
                 )
-                if saved_state.version > state.version:
+                if saved_state.memory != state.memory:
                     memory_status = "fallback" if fallback else "updated"
                 else:
                     memory_status = "empty"
@@ -730,19 +773,21 @@ class Orchestrator:
                 state = self.context_memory.get(session_id)
                 summary_update, summary_latency, model, fallback = (
                     await self.context_intelligence.update_summary(
-                        state,
-                        [f"{item.role}: {item.content}" for item in batch.messages],
-                        batch.through_message_id,
+                        state, batch.lines, batch.through_message_id
                     )
                 )
                 summary_model = model
-                self.context_memory.apply_summary_update(
-                    session_id,
-                    summary_update,
-                    through_message_id=batch.through_message_id,
-                    router_model=model,
-                )
-                summary_status = "fallback" if fallback else "updated"
+                if fallback:
+                    # Leave the boundary where it was: these messages are retried next turn.
+                    summary_status = "failed"
+                else:
+                    self.context_memory.apply_summary_update(
+                        session_id,
+                        summary_update,
+                        through_message_id=batch.through_message_id,
+                        router_model=model,
+                    )
+                    summary_status = "updated"
             except Exception:
                 summary_status = "failed"
                 logger.debug("summary_update_failed session_id=%s", session_id, exc_info=True)

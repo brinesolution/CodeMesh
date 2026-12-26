@@ -31,5 +31,13 @@ class SessionNotFound(CodeMeshError):
     code = "SESSION_NOT_FOUND"
 
 
+class SessionBusy(CodeMeshError):
+    code = "SESSION_BUSY"
+
+
+class ContextRebuildFailed(CodeMeshError):
+    code = "CONTEXT_REBUILD_FAILED"
+
+
 class EmptyModelResponse(CodeMeshError):
     code = "EMPTY_RESPONSE"

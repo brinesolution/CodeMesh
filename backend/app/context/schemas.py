@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.routing.schema import ExpertRoute
 
@@ -38,8 +38,23 @@ MemoryChangeCategory = Literal[
 ]
 
 
+TOPIC_CHARS = 120
+# Schema ceilings match the highest value each `Settings` limit accepts. The configured limit does
+# the trimming; a lower ceiling here would make a stored record unreadable instead of shorter.
+MEMORY_ITEMS_CEILING = 100
+SUMMARY_CHARS_CEILING = 20000
+
+
 def _timestamp() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _clip_topic(value: object) -> object:
+    """A model that writes a sentence as the topic should not invalidate the whole update."""
+    return (value.strip()[:TOPIC_CHARS] or None) if isinstance(value, str) else value
+
+
+Topic = Annotated[str | None, BeforeValidator(_clip_topic)]
 
 
 class MemoryItem(BaseModel):
@@ -50,19 +65,19 @@ class MemoryItem(BaseModel):
     text: str = Field(min_length=1, max_length=400)
     source_message_id: int | None = None
     updated_at: str = Field(default_factory=_timestamp, max_length=50)
-    topic: str | None = Field(default=None, max_length=100)
+    topic: Topic = None
 
 
 class StructuredMemory(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    facts: list[MemoryItem] = Field(default_factory=list, max_length=24)
-    decisions: list[MemoryItem] = Field(default_factory=list, max_length=20)
-    constraints: list[MemoryItem] = Field(default_factory=list, max_length=20)
-    preferences: list[MemoryItem] = Field(default_factory=list, max_length=16)
+    facts: list[MemoryItem] = Field(default_factory=list, max_length=MEMORY_ITEMS_CEILING)
+    decisions: list[MemoryItem] = Field(default_factory=list, max_length=MEMORY_ITEMS_CEILING)
+    constraints: list[MemoryItem] = Field(default_factory=list, max_length=MEMORY_ITEMS_CEILING)
+    preferences: list[MemoryItem] = Field(default_factory=list, max_length=MEMORY_ITEMS_CEILING)
     current_goal: str | None = Field(default=None, max_length=400)
-    open_tasks: list[MemoryItem] = Field(default_factory=list, max_length=16)
-    topics: list[str] = Field(default_factory=list, max_length=16)
+    open_tasks: list[MemoryItem] = Field(default_factory=list, max_length=MEMORY_ITEMS_CEILING)
+    topics: list[str] = Field(default_factory=list, max_length=MEMORY_ITEMS_CEILING)
 
     def is_empty(self) -> bool:
         return not any(
@@ -81,10 +96,10 @@ class StructuredMemory(BaseModel):
 class SessionContextState(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    summary: str = Field(default="", max_length=12000)
+    summary: str = Field(default="", max_length=SUMMARY_CHARS_CEILING)
     summary_through_message_id: int | None = None
     memory: StructuredMemory = Field(default_factory=StructuredMemory)
-    current_topic: str | None = Field(default=None, max_length=120)
+    current_topic: Topic = None
     updated_at: str | None = None
     version: int = Field(default=1, ge=1)
     last_router_model: str | None = None
@@ -97,7 +112,7 @@ class ContextAnalysis(BaseModel):
 
     expert: ExpertRoute | None = None
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
-    topic: str | None = Field(default=None, max_length=120)
+    topic: Topic = None
     requires_history: bool = False
     requires_summary: bool = False
     reference_detected: bool = False
@@ -115,13 +130,13 @@ class MemoryChange(BaseModel):
     id: str | None = Field(default=None, max_length=64)
     replaces: str | None = Field(default=None, max_length=64)
     key: str | None = Field(default=None, max_length=120)
-    topic: str | None = Field(default=None, max_length=100)
+    topic: Topic = None
 
 
 class MemoryUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    changes: list[MemoryChange] = Field(default_factory=list, max_length=32)
+    changes: list[MemoryChange] = Field(default_factory=list, max_length=64)
     current_goal: str | None = Field(default=None, max_length=400)
     # False for a goal inferred from a weak signal; it never replaces an existing goal.
     goal_explicit: bool = True
@@ -131,7 +146,7 @@ class MemoryUpdate(BaseModel):
 class SummaryUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    summary: str = Field(default="", max_length=12000)
+    summary: str = Field(default="", max_length=SUMMARY_CHARS_CEILING)
     summary_through_message_id: int | None = None
 
 

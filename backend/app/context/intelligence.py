@@ -4,6 +4,8 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
+from pydantic import ValidationError
+
 from app.config import Settings
 from app.context.extraction import infer_project_topic
 from app.context.parsing import parse_json_object
@@ -16,7 +18,9 @@ from app.context.prompts import (
     summary_update_prompt,
 )
 from app.context.schemas import (
+    SUMMARY_CHARS_CEILING,
     ContextAnalysis,
+    MemoryChange,
     MemoryUpdate,
     SessionContextState,
     SummaryUpdate,
@@ -118,13 +122,18 @@ class ContextIntelligence:
         messages: list[str],
         through_message_id: int,
     ) -> tuple[SummaryUpdate, float, str, bool]:
+        """A summary covering ``messages`` as well, or ``fallback=True`` when none was produced.
+
+        A fallback carries the unchanged old summary: the caller must not treat the messages as
+        summarized, otherwise their content would silently disappear from the context.
+        """
         model = self.models.get_model("router").model
         prompt = summary_update_prompt(state, messages, through_message_id)
         started = time.perf_counter()
         update = await self._structured(
             SUMMARY_UPDATE_SYSTEM_PROMPT,
             prompt,
-            SummaryUpdate.model_validate,
+            _parse_summary_update,
             timeout_seconds=self.settings.summary_update_timeout_seconds,
         )
         if update is not None:
@@ -183,11 +192,45 @@ class ContextIntelligence:
         return None
 
 
+_PLACEHOLDER_SUMMARY = re.compile(
+    r"^\W*(?:<.*>|(?:the )?(?:full |updated |compact )*summary|none|n/?a|null|\.+|…)\W*$",
+    re.IGNORECASE,
+)
+
+
+def _parse_summary_update(payload: object) -> SummaryUpdate:
+    """Accept only a real summary; ``{}``, a blank or the echoed placeholder is a failed call."""
+    if not isinstance(payload, dict):
+        raise ValueError("Summary update must be an object")
+    value = payload.get("summary")
+    if value is None:
+        texts = [item for item in payload.values() if isinstance(item, str) and item.strip()]
+        value = texts[0] if len(texts) == 1 else None  # right content under another key
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        value = "\n".join(value)
+    if not isinstance(value, str) or not value.strip() or _PLACEHOLDER_SUMMARY.match(value.strip()):
+        raise ValueError("Summary update did not contain a summary")
+    return SummaryUpdate(summary=value.strip()[:SUMMARY_CHARS_CEILING])
+
+
+def _valid_changes(changes: object) -> list[MemoryChange]:
+    """One malformed change must not discard the good ones next to it."""
+    result: list[MemoryChange] = []
+    for change in changes if isinstance(changes, list) else []:
+        try:
+            result.append(MemoryChange.model_validate(change))
+        except ValidationError:
+            continue
+    return result[:32]
+
+
 def _parse_memory_update(payload: object) -> MemoryUpdate:
     if not isinstance(payload, dict):
         raise ValueError("Memory update must be an object")
     if "changes" in payload:
-        return MemoryUpdate.model_validate(payload)
+        return MemoryUpdate.model_validate(
+            {**payload, "changes": _valid_changes(payload["changes"])}
+        )
 
     changes: list[object] = []
     for action, values in (("add", payload.get("add")), ("update", payload.get("update"))):
@@ -207,8 +250,7 @@ def _parse_memory_update(payload: object) -> MemoryUpdate:
     for value in payload.get("remove", []):
         if isinstance(value, str):
             changes.append({"category": "facts", "text": value, "action": "remove", "id": value})
-    normalized = {**payload, "changes": changes}
-    return MemoryUpdate.model_validate(normalized)
+    return MemoryUpdate.model_validate({**payload, "changes": _valid_changes(changes)})
 
 
 def _fallback_analysis(

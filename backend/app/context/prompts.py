@@ -66,5 +66,7 @@ def summary_update_prompt(
         f"SUMMARY THROUGH MESSAGE ID: {state.summary_through_message_id or 'none'}\n"
         f"EXISTING SUMMARY:\n{state.summary or '(none)'}\n\n"
         f"NEW UNSUMMARIZED RANGE THROUGH ID {through_message_id}:\n{joined}\n\n"
-        "Return {\"summary\":\"compact summary\"}."
+        "Write one summary that keeps every fact, number, name and decision from the existing "
+        "summary and adds the new range, in fewer than 350 words. "
+        "Return {\"summary\":\"<the full updated summary>\"}."
     )

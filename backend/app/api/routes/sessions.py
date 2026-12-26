@@ -2,6 +2,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.core.errors import ContextRebuildFailed, SessionBusy, SessionNotFound
 from app.persistence.schemas import SessionCreate, SessionDetail, SessionSummary
 
 router = APIRouter(tags=["sessions"])
@@ -66,9 +67,14 @@ def get_session_context(session_id: str, request: Request) -> dict[str, object]:
 
 @router.post("/sessions/{session_id}/context/rebuild")
 async def rebuild_session_context(session_id: str, request: Request) -> dict[str, object]:
-    if request.app.state.repository.get_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-    return await request.app.state.orchestrator.rebuild_context(session_id)
+    try:
+        return await request.app.state.orchestrator.rebuild_context(session_id)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ContextRebuildFailed as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.delete("/sessions/{session_id}")

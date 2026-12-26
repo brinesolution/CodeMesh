@@ -277,6 +277,24 @@ class ChatRepository:
             db.refresh(context)
             return context
 
+    def replace_session_context(
+        self, session_id: str, *, context: dict[str, object], events: list[dict[str, object]]
+    ) -> None:
+        """Replace derived context and its change history together, or change nothing."""
+        with self.session_factory() as db:
+            if db.get(ChatSession, session_id) is None:
+                raise SessionNotFound("This conversation was deleted.")
+            row = db.get(SessionContext, session_id)
+            if row is None:
+                row = SessionContext(session_id=session_id)
+                db.add(row)
+            for key, value in context.items():
+                setattr(row, key, value)
+            row.updated_at = utcnow()
+            db.execute(delete(MemoryEvent).where(MemoryEvent.session_id == session_id))
+            db.add_all(MemoryEvent(session_id=session_id, **event) for event in events)
+            db.commit()
+
     def add_context_run(
         self,
         session_id: str,
