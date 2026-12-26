@@ -18,6 +18,8 @@ class GenerationResult:
     load_duration_ns: int | None = None
     prompt_eval_count: int | None = None
     eval_count: int | None = None
+    # For a reply whose schema makes the model pick from a list: how likely it found its own pick.
+    choice_probability: float | None = None
 
 
 @dataclass(frozen=True)

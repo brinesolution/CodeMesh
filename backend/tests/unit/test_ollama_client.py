@@ -1,6 +1,7 @@
 """The Ollama client against a scripted HTTP transport (no Ollama needed)."""
 
 import json
+import math
 
 import httpx
 import pytest
@@ -135,3 +136,48 @@ async def test_only_a_missing_connection_is_reported_as_not_running() -> None:
     client, _ = _client(refuse)
     with pytest.raises(OllamaUnavailable):
         await _stream(client)
+
+
+async def test_a_pick_from_a_list_reports_how_sure_the_model_was() -> None:
+    def token(text: str, *others: tuple[str, float]) -> dict:
+        tops = [{"token": t, "logprob": math.log(p)} for t, p in others]
+        return {"token": text, "logprob": -0.1, "top_logprobs": tops}
+
+    client, requests = _client(
+        lambda _: httpx.Response(
+            200,
+            json={
+                "message": {"content": '{"expert":"stem"}'},
+                "logprobs": [
+                    token('{"'),
+                    token("expert"),
+                    token('":"'),
+                    token("st", ("st", 0.6), ("con", 0.2), ("stem", 0.0001), ("zebra", 0.1)),
+                    token("em"),
+                    token('"}'),
+                ],
+            },
+        )
+    )
+    schema = {"properties": {"expert": {"enum": ["conversation", "stem", "coding"]}}}
+
+    picked = await client.generate(model="m", messages=[], structured=schema)
+    plain = await client.generate(model="m", messages=[], structured=True)
+
+    assert picked.choice_probability == pytest.approx(0.75, abs=0.01)
+    assert plain.choice_probability is None
+    assert requests[0]["logprobs"] is True
+    assert "logprobs" not in requests[1]
+
+
+async def test_an_older_ollama_without_probabilities_still_works() -> None:
+    client, _ = _client(
+        lambda _: httpx.Response(200, json={"message": {"content": '{"expert":"stem"}'}})
+    )
+
+    result = await client.generate(
+        model="m", messages=[], structured={"properties": {"expert": {"enum": ["stem"]}}}
+    )
+
+    assert result.text == '{"expert":"stem"}'
+    assert result.choice_probability is None

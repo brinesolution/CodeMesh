@@ -4,12 +4,26 @@ These scripts provide reproducible route accuracy, latency, context comparison, 
 
 ## Routing
 
-The default dataset is `routing_cases.json`. The separate `routing_heldout_cases.json` contains nine prompts with unique IDs and exact prompt text, and its STEM examples use refraction, geology, and lunar phases rather than the training set's average-speed and resistor/current patterns. Run exactly one dataset per invocation; held-out cases are never appended to the default set. This is a small curated holdout with prompt and selected task-pattern disjointness, not a claim that every broader concept or skill is absent from training.
+The default dataset is `routing_cases.json`. The rules and the router prompt were developed with it, so its score is not a measure of everyday accuracy.
+
+The separate `routing_heldout_cases.json` contains 73 everyday prompts that nothing may be tuned against. It was committed before the December 2026 routing work, so it could judge that work fairly. Look only at its total score, not at which prompts failed: once a rule or an example is written because of a held-out prompt, that prompt no longer measures anything and has to be replaced. Run exactly one dataset per invocation.
+
+Measured live on 2026-12-26 with the default router `qwen3:0.6b`:
+
+| Dataset | Before | After |
+| --- | --- | --- |
+| Tuned (120) | 119 | 109 |
+| Ambiguous words such as "dress code" and "peer pressure" (60, used for development) | 26 | 53 |
+| Held-out (73) | 54 | 60 |
+
+The tuned score fell because phrases copied from the benchmark were removed from the rules. The other two rows are what a user notices. Expect the numbers to move by two or three prompts between runs.
 
 ```powershell
 python evaluation/run_routing_eval.py --api http://127.0.0.1:8000 --dataset evaluation/routing_cases.json --output evaluation/reports/routing_default.json
 python evaluation/run_routing_eval.py --api http://127.0.0.1:8000 --dataset evaluation/routing_heldout_cases.json --output evaluation/reports/routing_heldout.json
 ```
+
+The runner exits with an error when `final_accuracy` is below `--min-accuracy` (default 0.85).
 
 `primary_route_accuracy` is accuracy among responses where the router API says no fallback changed the route (`primary_route_cases` is its denominator). `final_accuracy` is accuracy across every case after any fallback, and `fallback_rate` is the share marked as fallback. The current API does not expose the model's pre-guardrail choice for overridden cases, so those are excluded from the primary-route denominator. The legacy `accuracy` field aliases `final_accuracy`.
 

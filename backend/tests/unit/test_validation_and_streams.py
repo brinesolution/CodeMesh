@@ -3,7 +3,7 @@ import pytest
 from app.context.schemas import MemoryItem, SpecialistContext
 from app.models.lifecycle import ModelLifecycle
 from app.models.think_filter import ThinkFilter
-from app.routing.schema import deterministic_route_rule
+from app.routing.rules import rule_route
 from app.validation.arithmetic import check_arithmetic
 from app.validation.code import validate_python_response
 from app.validation.stem import validate_stem_response
@@ -171,14 +171,8 @@ def test_specialist_prompt_without_context_is_just_system_and_user() -> None:
     ],
 )
 def test_ambiguous_science_words_do_not_pull_code_questions_to_stem(prompt: str) -> None:
-    route, rule = deterministic_route_rule(prompt)
-    assert route.value != "stem"
-    assert rule != "stem_weak"
+    assert rule_route(prompt)[0].value != "stem"
 
 
-def test_ambiguous_science_words_still_route_to_stem_without_code_context() -> None:
-    assert deterministic_route_rule("How does light bend in water?") == (
-        deterministic_route_rule("How does light bend in water?")[0],
-        "stem_weak",
-    )
-    assert deterministic_route_rule("How does light bend in water?")[0].value == "stem"
+def test_science_words_still_suggest_stem_without_code_context() -> None:
+    assert rule_route("How does light bend in water?")[0].value == "stem"

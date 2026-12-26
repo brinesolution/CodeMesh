@@ -1,4 +1,5 @@
 import json
+import math
 from collections.abc import AsyncIterator
 
 import httpx
@@ -126,6 +127,10 @@ class OllamaClient(ModelGateway):
         }
         if structured:
             body["format"] = "json" if structured is True else structured
+            choice = _choice_field(structured)
+            if choice is not None:
+                body["logprobs"] = True
+                body["top_logprobs"] = 8
             # Hidden reasoning made one routing call take 33 s instead of 0.8 s, and the JSON
             # format leaves no room for it anyway.
             body = self._with_think(body, False)
@@ -147,6 +152,9 @@ class OllamaClient(ModelGateway):
                 load_duration_ns=payload.get("load_duration"),
                 prompt_eval_count=payload.get("prompt_eval_count"),
                 eval_count=payload.get("eval_count"),
+                choice_probability=_choice_probability(
+                    payload.get("logprobs"), _choice_field(structured)
+                ),
             )
         except httpx.TimeoutException as exc:
             raise GenerationTimeout("Ollama generation timed out.") from exc
@@ -240,3 +248,46 @@ def _stream_chunk(line: str) -> StreamChunk:
         eval_count=payload.get("eval_count"),
     )
 
+
+def _choice_field(schema: bool | dict[str, object]) -> tuple[str, tuple[str, ...]] | None:
+    """The first property of a JSON schema that is a pick from a fixed list of words."""
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return None
+    for name, rule in properties.items():
+        if isinstance(rule, dict) and isinstance(rule.get("enum"), list):
+            return str(name), tuple(str(option).lower() for option in rule["enum"])
+    return None
+
+
+def _choice_probability(
+    logprobs: object, choice: tuple[str, tuple[str, ...]] | None
+) -> float | None:
+    """The share of probability the model gave to the option it picked.
+
+    A small model's own "confidence" number is close to random. The probability of the word it
+    chose is not, so callers can tell a sure answer from a coin toss. ``None`` when the runtime
+    does not report token probabilities (older Ollama versions).
+    """
+    if choice is None or not isinstance(logprobs, list):
+        return None
+    field, options = choice
+    written = ""
+    for token in logprobs:
+        if not isinstance(token, dict):
+            return None
+        text = str(token.get("token", ""))
+        word = text.strip(' ":\n').lower()
+        if word and f'"{field}"' in written:
+            shares = dict.fromkeys(options, 0.0)
+            for candidate in token.get("top_logprobs") or [token]:
+                start = str(candidate.get("token", "")).strip(' ":\n').lower()
+                for option in options:
+                    if start and option.startswith(start):
+                        shares[option] += math.exp(float(candidate.get("logprob", -100.0)))
+                        break
+            picked = next((option for option in options if option.startswith(word)), None)
+            total = sum(shares.values())
+            return shares[picked] / total if picked is not None and total > 0 else None
+        written += text
+    return None

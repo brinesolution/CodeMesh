@@ -231,7 +231,7 @@
   },
   {
     "id": "heldout-stem-b15",
-    "prompt": "How much current does a 60 W bulb draw from a 230 V supply?",
+    "prompt": "How much pressure does a 500 N crate put on 2 square metres of floor?",
     "expected": "stem"
   },
   {

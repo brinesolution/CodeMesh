@@ -6,17 +6,9 @@ from app.config import Settings
 from app.core.errors import RouterFailure
 from app.models.gateway import ModelGateway
 from app.models.registry import ModelRegistry, ModelSpec
-from app.routing.prompt import ROUTER_SYSTEM_PROMPT
-from app.routing.schema import (
-    STRONG_RULES,
-    ExpertRoute,
-    RouteDecision,
-    RouteResult,
-    deterministic_fallback,
-    deterministic_route_rule,
-    has_artifact_intent,
-    parse_route_output,
-)
+from app.routing.prompt import ROUTE_SCHEMA, ROUTER_SYSTEM_PROMPT
+from app.routing.rules import rule_route, strong_evidence, weak_evidence
+from app.routing.schema import ExpertRoute, RouteDecision, RouteResult, parse_route_output
 
 
 class RouterService:
@@ -64,15 +56,19 @@ class RouterService:
                     raise TimeoutError("router deadline exceeded")
                 result = await asyncio.wait_for(
                     self.gateway.generate(
-                        model=router_model, messages=messages, structured=True
+                        model=router_model, messages=messages, structured=ROUTE_SCHEMA
                     ),
                     timeout=remaining,
                 )
                 decision = parse_route_output(result.text)
+                if result.choice_probability is not None:
+                    decision = decision.model_copy(
+                        update={"confidence": round(result.choice_probability, 2)}
+                    )
                 break
             except Exception as exc:
                 if attempt == 1:
-                    fallback = deterministic_fallback(message)
+                    fallback = rule_route(message)[0]
                     if previous_expert is not None and _is_followup(message):
                         fallback = previous_expert
                     elapsed = (time.perf_counter() - started) * 1000
@@ -96,65 +92,34 @@ class RouterService:
         if decision is None:
             raise RouterFailure("Router did not produce a route decision.")
         elapsed = (time.perf_counter() - started) * 1000
-        guardrail_route, guardrail_rule = deterministic_route_rule(message)
-        guardrail_used = guardrail_rule != "default"
-        guardrail_changed = guardrail_used and guardrail_route is not decision.expert
-        # Only positive, specific evidence may overrule a confident router. Weak signals (ambiguous
-        # words, broad concept words, or merely "no keyword matched") are tie-breakers for an
-        # unsure router, so they cannot turn a correct model decision into a wrong one.
-        strong = guardrail_rule in STRONG_RULES
-        obvious_stem_mismatch = (
-            strong
-            and guardrail_route is ExpertRoute.STEM
-            and decision.expert is not ExpertRoute.STEM
-        )
-        obvious_conversation_mismatch = (
-            strong
-            and guardrail_route is ExpertRoute.CONVERSATION
-            and decision.expert is not ExpertRoute.CONVERSATION
-        )
-        obvious_coding_mismatch = (
-            guardrail_route is ExpertRoute.CODING
-            and decision.expert is not ExpertRoute.CODING
-        )
-        should_override = guardrail_changed and (
-            decision.confidence < self.settings.router_confidence_threshold
-            or (guardrail_route is ExpertRoute.CODING and has_artifact_intent(message))
-            or obvious_stem_mismatch
-            or obvious_conversation_mismatch
-            or obvious_coding_mismatch
-        )
-        if should_override:
-            decision = decision.model_copy(
-                update={
-                    "expert": guardrail_route,
-                    "confidence": 0.65,
-                    "reason": (
-                        "Deterministic domain guardrail resolved the router/model disagreement."
-                    ),
-                }
-            )
-        low_confidence = decision.confidence < self.settings.router_confidence_threshold
-        if (
-            not should_override
-            and low_confidence
-            and previous_expert is not None
-            and decision.expert is not previous_expert
-            and _is_followup(message)
-        ):
-            decision = decision.model_copy(
-                update={
-                    "expert": previous_expert,
-                    "reason": "Unsure follow-up kept on the previous specialist.",
-                }
-            )
-            should_override = True
+        unsure = decision.confidence < self.settings.router_confidence_threshold
+        evidence = strong_evidence(message)
+        adjusted = False
+        if evidence is not None:
+            # Context, not a lone word, so it may overrule even a confident router.
+            if evidence[0] is not decision.expert:
+                decision = _adjust(
+                    decision, evidence[0], "The request itself clearly asks for this specialist."
+                )
+                adjusted = True
+        elif unsure:
+            follows_up = previous_expert is not None and _is_followup(message)
+            if follows_up and previous_expert is not None:
+                hint, reason = previous_expert, "Unsure follow-up kept on the previous specialist."
+            else:
+                words = weak_evidence(message)
+                hint = words[0] if words else ExpertRoute.CONVERSATION
+                reason = "Unsure router settled by the subject of the request."
+            if hint is not decision.expert:
+                confidence = decision.confidence if follows_up else 0.65
+                decision = _adjust(decision, hint, reason, confidence)
+                adjusted = True
         return RouteResult(
             **decision.model_dump(),
             mode="auto",
             router_model=router_model,
             latency_ms=round(elapsed, 2),
-            routing_fallback=should_override,
+            routing_fallback=adjusted,
             low_confidence=decision.confidence < self.settings.router_confidence_threshold,
         )
 
@@ -174,6 +139,14 @@ class RouterService:
             router_model=None,
             latency_ms=0.0,
         )
+
+
+def _adjust(
+    decision: RouteDecision, expert: ExpertRoute, reason: str, confidence: float = 0.65
+) -> RouteDecision:
+    return decision.model_copy(
+        update={"expert": expert, "confidence": confidence, "reason": reason}
+    )
 
 
 _FOLLOWUP_WORDS = re.compile(

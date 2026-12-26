@@ -27,7 +27,7 @@ from app.context.schemas import (
 )
 from app.models.gateway import ModelGateway
 from app.models.registry import ModelRegistry
-from app.routing.schema import deterministic_fallback
+from app.routing.rules import rule_route
 
 T = TypeVar("T")
 
@@ -263,7 +263,7 @@ def _fallback_analysis(
     reference_detected = reference_resolution_enabled and _has_context_reference(message)
     requires_history = reference_detected or bool(state.summary) or not state.memory.is_empty()
     return ContextAnalysis(
-        expert=deterministic_fallback(message),
+        expert=rule_route(message)[0],
         confidence=0.35,
         topic=_infer_topic_from_request(message, state),
         requires_history=requires_history,

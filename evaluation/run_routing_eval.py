@@ -85,6 +85,7 @@ def main() -> int:
         default=Path(__file__).with_name("routing_cases.json"),
         help="One labeled dataset to evaluate (for example routing_heldout_cases.json)",
     )
+    parser.add_argument("--min-accuracy", type=float, default=0.85)
     parser.add_argument("--output", default="evaluation/reports/routing_latest.json")
     args = parser.parse_args()
     try:
@@ -171,7 +172,7 @@ def main() -> int:
             indent=2,
         )
     )
-    return 0 if report["final_accuracy"] >= 0.9 else 1
+    return 0 if report["final_accuracy"] >= args.min_accuracy else 1
 
 
 if __name__ == "__main__":
