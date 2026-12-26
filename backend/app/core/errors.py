@@ -18,13 +18,10 @@ class GenerationTimeout(CodeMeshError):
     code = "GENERATION_TIMEOUT"
 
 
-class GenerationCancelled(CodeMeshError):
-    code = "GENERATION_CANCELLED"
+class GenerationFailed(CodeMeshError):
+    """The model runtime reported an error or stopped before finishing an answer."""
 
-
-class PersistenceFailure(CodeMeshError):
-    code = "PERSISTENCE_FAILURE"
-
+    code = "GENERATION_FAILED"
 
 
 class SessionNotFound(CodeMeshError):

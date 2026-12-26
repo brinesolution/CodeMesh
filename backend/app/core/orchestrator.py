@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime
 
 from app.config import Settings
@@ -194,16 +194,19 @@ class Orchestrator:
         prompt twice; the old answer is replaced once the new one is complete.
         """
         claimed: list[str] = []
+        turn = self._run_chat(
+            message=message,
+            mode=mode,
+            session_id=session_id,
+            regenerate=regenerate,
+            claimed=claimed,
+        )
         try:
-            async for event in self._run_chat(
-                message=message,
-                mode=mode,
-                session_id=session_id,
-                regenerate=regenerate,
-                claimed=claimed,
-            ):
+            async for event in turn:
                 yield event
         finally:
+            # Closing explicitly saves a partial answer before the session is free again.
+            await turn.aclose()
             for claimed_id in claimed:
                 self._active_streams.discard(claimed_id)
 
@@ -266,7 +269,7 @@ class Orchestrator:
         session_id: str | None,
         regenerate: bool,
         claimed: list[str],
-    ) -> AsyncIterator[dict[str, object]]:
+    ) -> AsyncGenerator[dict[str, object], None]:
         if not message.strip():
             yield {
                 "type": "error",
@@ -391,16 +394,23 @@ class Orchestrator:
             generation_timer = Stopwatch()
             streaming_route, streaming_model = route, expert_model.model
             think = ThinkFilter()
+            thinking_shown = truncated = False
             async for chunk in self.gateway.stream(
                 model=expert_model.model,
                 messages=prompt_messages,
                 options=self._generation_options(expert.temperature),
             ):
+                if chunk.thinking and not thinking_shown and not parts:
+                    thinking_shown = True
+                    yield {"type": "status", "data": {"state": "thinking"}}
                 visible = think.feed(chunk.text) if chunk.text else ""
                 if visible:
+                    if thinking_shown and not parts:
+                        yield {"type": "status", "data": {"state": "generating"}}
                     parts.append(visible)
                     yield {"type": "token", "data": {"text": visible}}
                 if chunk.done:
+                    truncated = chunk.done_reason == "length"
                     break
             trailing = think.flush()
             if trailing:
@@ -409,9 +419,20 @@ class Orchestrator:
             answer = "".join(parts).strip()
             if not answer:
                 raise EmptyModelResponse(
-                    "The model returned an empty response. Try again or choose another specialist."
+                    "The model used its whole reply on hidden reasoning. Try a shorter question."
+                    if truncated
+                    else "The model returned an empty response. Try again or choose another "
+                    "specialist."
                 )
-            validation = self._validate(route, message, answer)
+            # An incomplete answer cannot be judged (half a code block never parses), and a repair
+            # would be cut off at the same place. It is stored and shown as what it is.
+            validation = (
+                ValidationResult(
+                    "length", "truncated", "The answer stopped at the length limit."
+                )
+                if truncated
+                else self._validate(route, message, answer)
+            )
             if validation.status == "invalid" and self.settings.auto_repair_enabled:
                 yield {"type": "status", "data": {"state": "repairing"}}
                 repaired = await self._repair_answer(
@@ -524,9 +545,10 @@ class Orchestrator:
                     "metrics": metrics,
                 },
             }
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, GeneratorExit):
             # Preserve asyncio cancellation semantics (client disconnect / Stop) instead of
             # converting it into an application error that would be swallowed as a failure.
+            # GeneratorExit is the same event arriving while a token is being handed over.
             logger.info("generation_cancelled session_id=%s", session_id)
             self._save_interrupted_answer(
                 session_id, parts, streaming_route, streaming_model, replaced_ids
@@ -829,6 +851,7 @@ class Orchestrator:
             temperature=temperature,
             num_ctx=self.settings.specialist_num_ctx,
             num_predict=self.settings.max_new_tokens,
+            think=False if self.settings.specialist_thinking == "off" else None,
         )
 
     async def _repair_answer(
@@ -870,6 +893,8 @@ class Orchestrator:
                 if chunk.text:
                     parts.append(think.feed(chunk.text))
                 if chunk.done:
+                    if chunk.done_reason == "length":
+                        return None  # half a correction is not a correction
                     break
             parts.append(think.flush())
         except asyncio.CancelledError:

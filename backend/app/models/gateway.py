@@ -27,12 +27,18 @@ class GenerationOptions:
     temperature: float | None = None
     num_ctx: int | None = None
     num_predict: int | None = None
+    # False switches a reasoning model's hidden thinking off; None leaves the choice to the model.
+    think: bool | None = None
 
 
 @dataclass(frozen=True)
 class StreamChunk:
     text: str = ""
     done: bool = False
+    # True while a reasoning model is producing hidden thinking (its text is never forwarded).
+    thinking: bool = False
+    # Why the model stopped: "stop" is a finished answer, "length" ran out of room.
+    done_reason: str | None = None
     total_duration_ns: int | None = None
     load_duration_ns: int | None = None
     eval_count: int | None = None
@@ -47,7 +53,11 @@ class RuntimeHealth:
 
 class ModelGateway(Protocol):
     async def generate(
-        self, *, model: str, messages: list[dict[str, str]], structured: bool = False
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        structured: bool | dict[str, object] = False,
     ) -> GenerationResult: ...
 
     def stream(

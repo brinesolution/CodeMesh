@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,6 +43,11 @@ class Settings(BaseSettings):
     structured_num_ctx: int = Field(default=4096, ge=2048, le=32768)
     # Hard cap on generated tokens so a looping small model cannot run until the request timeout.
     max_new_tokens: int = Field(default=4096, ge=256, le=32768)
+    # Hidden reasoning of thinking models (such as Qwen3) before a specialist answers. "off" shows
+    # the first word almost immediately; "auto" lets the model decide. Measured on qwen3:1.7b with
+    # 22 maths and physics questions: 22/22 correct either way, first word 0.1 s against 6-10 s.
+    # Router and context calls never think.
+    specialist_thinking: Literal["off", "auto"] = "off"
     # One bounded retry that asks the specialist to fix deterministic validation failures.
     auto_repair_enabled: bool = True
     # Seconds of silence (cold model load, long routing) before the stream emits a heartbeat.
