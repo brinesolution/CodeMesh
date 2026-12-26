@@ -68,6 +68,16 @@ _DEADLINE = re.compile(
     rf"(?P<value>{_DATE})",
     re.IGNORECASE,
 )
+# "Our goal is to launch the beta by 15 February", "the app now goes live on 1 March".
+_LAUNCH = re.compile(
+    r"\b(?:we|i|our|my|the\s+(?:new\s+|first\s+)?(?:app|application|beta|mvp|version|product|"
+    r"project|site|website|game|tool|service|platform|store|shop|launch|release))\b"
+    r"(?:(?!\b(?:not|never)\b|n['’]t\b)[^.!?\n]){0,60}?"
+    r"\b(?:launch(?:es)?|releases?|ships?|go(?:es)?\s+live)\b"
+    r"(?:(?!\b(?:not|never)\b|n['’]t\b)[^.!?\n]){0,40}?"
+    rf"\b(?:(?:on|by|in|at|to|before)\s+)?(?P<value>{_DATE})",
+    re.IGNORECASE,
+)
 _CONCURRENCY = re.compile(
     r"\b(?:concurrency|concurrent\s+users)\s*(?:is|=|:|of|set\s+to)?\s*"
     r"(?P<value>\d[\d,]*)",
@@ -411,7 +421,7 @@ def _project_state_changes(message: str) -> list[MemoryChange]:
             )
         )
 
-    deadline = _DEADLINE.search(message)
+    deadline = _DEADLINE.search(message) or _LAUNCH.search(message)
     if deadline:
         changes.append(
             MemoryChange(

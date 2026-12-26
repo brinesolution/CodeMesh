@@ -2,8 +2,12 @@
 
 import pytest
 
+from app.config import Settings
 from app.context.extraction import extract_durable_memory, historical_project_changes
 from app.context.notes import candidate_sentences
+from app.context.schemas import MemoryChange, MemoryUpdate
+from app.context.service import ContextMemoryService
+from app.persistence.repository import ChatRepository
 
 
 @pytest.mark.parametrize(
@@ -106,3 +110,67 @@ def test_only_the_users_own_lasting_sentences_are_candidates() -> None:
         "My exam is on 12 May.",
         "Give answers in short bullets from now on.",
     ]
+
+
+@pytest.mark.parametrize(
+    ("message", "date"),
+    [
+        ("My goal is to launch the beta by 15 February.", "15 February"),
+        ("Change the launch date: the beta now launches on 1 March instead.", "1 March"),
+        ("We want to go live in 3 months.", "in 3 months"),
+        ("The app ships next Friday.", "next Friday"),
+        ("Our first release will be in June 2027.", "June 2027"),
+    ],
+)
+def test_a_planned_launch_is_the_project_deadline(message, date) -> None:
+    changes = extract_durable_memory(message).changes
+
+    assert [item.text for item in changes if item.key == "project.deadline"] == [
+        f"Project deadline = {date}."
+    ]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "We will not launch by 15 February.",
+        "Can we launch by 15 February?",
+        "Apple launches on 12 September.",
+        "The rocket launched on 5 May.",
+        "I launched the game and it crashed on Friday.",
+        "Explain how to launch a kernel module.",
+    ],
+)
+def test_other_launches_are_not_the_project_deadline(message) -> None:
+    changes = extract_durable_memory(message).changes
+
+    assert not [item for item in changes if item.key == "project.deadline"]
+
+
+def test_moving_the_deadline_also_moves_it_in_the_goal(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'deadline.db'}")
+    repository = ChatRepository(settings)
+    session = repository.create_session()
+    service = ContextMemoryService(repository, settings)
+
+    for text in (
+        "I'm building a habit tracker app. My goal is to launch the beta by 15 February.",
+        "Change the launch date: the beta now launches on 1 March instead.",
+    ):
+        message = repository.add_message(session.id, role="user", content=text)
+        # What the small model proposes: every sentence about the user, sorted into a kind.
+        proposed = [
+            MemoryChange(category="decisions", text=item) for item in candidate_sentences(text)
+        ]
+        service.apply_memory_update(
+            session.id,
+            MemoryUpdate(changes=proposed, memory_worthy=bool(proposed)),
+            source_message_id=message.id,
+            router_model="qwen3:0.6b",
+            source_text=text,
+        )
+
+    memory = service.get(session.id).memory
+    assert memory.current_goal == "Launch the beta by 1 March."
+    assert [item.text for item in memory.facts] == ["Project deadline = 1 March."]
+    assert not any("goal" in item.text.lower() for item in memory.decisions)

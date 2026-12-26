@@ -58,6 +58,18 @@ class MemoryEventData:
     source_message_id: int | None = None
 
 
+def _with_moved_deadline(goal: str, events: list[MemoryEventData]) -> str:
+    """The goal with its date replaced when the user moved exactly that deadline."""
+    for event in events:
+        if event.memory_id != "project-deadline" or not (event.old_value and event.new_value):
+            continue
+        old_date = event.old_value.rpartition(" = ")[2].rstrip(".")
+        new_date = event.new_value.rpartition(" = ")[2].rstrip(".")
+        if old_date and new_date:
+            goal = goal.replace(old_date, new_date)
+    return goal
+
+
 class ContextMemoryService:
     """Deterministic storage, bounding, and application of Router-derived context."""
 
@@ -216,10 +228,14 @@ class ContextMemoryService:
             known_topics=state.memory.topics,
         )
         if deterministic.memory_worthy:
+            known = list(deterministic.changes)
+            if deterministic.current_goal:
+                # Shown as the goal already; not a second time as a decision.
+                known.append(MemoryChange(category="facts", text=deterministic.current_goal))
             proposed = [
                 change
                 for change in update.changes
-                if change.id or change.key or not covered_by(change, deterministic.changes)
+                if change.id or change.key or not covered_by(change, known)
             ]
             update = MemoryUpdate(
                 changes=[*proposed, *deterministic.changes],
@@ -245,6 +261,8 @@ class ContextMemoryService:
             goal = update.current_goal
         if goal and goal.strip():
             memory.current_goal = goal.strip()[:400]
+        elif memory.current_goal:
+            memory.current_goal = _with_moved_deadline(memory.current_goal, events)
         self._cap_memory(memory)
         updated = state.model_copy(
             update={
