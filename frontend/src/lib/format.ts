@@ -32,3 +32,13 @@ export function expertDisplayLabel(route: string | null | undefined): string | n
   if (!route) return null;
   return ({ conversation: "Conversation Expert", stem: "Math & Science Expert", coding: "Coding Expert" } as Record<string, string>)[route] ?? route;
 }
+
+export function formatMs(value: number | null | undefined): string | null {
+  if (value == null) return null;
+  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+}
+
+export function formatDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}

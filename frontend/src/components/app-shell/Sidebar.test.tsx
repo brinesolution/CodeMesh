@@ -1,16 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { RuntimeStatus } from "../../lib/useRuntimeStatus";
 import { Sidebar } from "./Sidebar";
 
 const session = { id: "one", title: "Trip plan", created_at: "", updated_at: "", preferred_mode: "auto" as const };
-const offline: RuntimeStatus = { state: "ollama-offline", label: "Ollama offline", problem: "Start Ollama.", missingModels: [] };
 
-function renderSidebar() {
+function renderSidebar(sessions = [session]) {
   const onDelete = vi.fn();
   const onSelect = vi.fn();
-  render(<Sidebar sessions={[session]} activeId="one" open={false} status={offline} onNew={vi.fn()} onSelect={onSelect} onDelete={onDelete} onClose={vi.fn()} onTelemetry={vi.fn()} onContextMesh={vi.fn()} />);
+  render(<Sidebar sessions={sessions} activeId="one" open={false} onNew={vi.fn()} onSelect={onSelect} onDelete={onDelete} onClose={vi.fn()} />);
   return { onDelete, onSelect };
 }
 
@@ -39,8 +37,19 @@ describe("Sidebar", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it("shows what is actually wrong", () => {
+  it("finds a chat by its title once there are many", () => {
+    const { onSelect } = renderSidebar(Array.from({ length: 9 }, (_, index) => ({ ...session, id: `${index}`, title: `Chat number ${index}` })));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a chat" }), { target: { value: "NUMBER 7" } });
+    expect(screen.queryByRole("button", { name: "Chat number 1" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Chat number 7" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("7");
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a chat" }), { target: { value: "nothing like it" } });
+    expect(screen.getByText("No chat has that in its title.")).toBeInTheDocument();
+  });
+
+  it("does not offer a search for a single chat", () => {
     renderSidebar();
-    expect(screen.getByText("Ollama offline")).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 });

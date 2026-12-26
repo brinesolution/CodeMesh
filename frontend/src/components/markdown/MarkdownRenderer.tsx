@@ -52,7 +52,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
     <div className="code-block">
       <div className="code-header">
         <span>{language || "text"}</span>
-        <button type="button" onClick={() => void copy()} aria-label="Copy code">
+        <button type="button" className="button quiet" onClick={() => void copy()} aria-label="Copy code">
           {copied ? <Check size={13} /> : <Clipboard size={13} />}
           {copied ? "Copied" : "Copy"}
         </button>

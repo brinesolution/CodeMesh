@@ -1,65 +1,58 @@
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { AlertTriangle, RefreshCw, RotateCcw, Split } from "lucide-react";
 
 import type { ModelConfiguration, ModelRole } from "../../api/types";
+import { EXPERTS } from "../../lib/experts";
+import { formatBytes } from "../../lib/format";
 
 interface Props {
   configuration: ModelConfiguration | null;
   error: string | null;
-  loading: boolean;
-  savingRole: ModelRole | null;
-  resetting: boolean;
+  busy: boolean;
   onRefresh: () => void;
   onAssign: (role: ModelRole, model: string) => void;
   onReset: () => void;
 }
 
-const roles: Array<{ key: ModelRole; label: string }> = [
-  { key: "router", label: "Router" },
-  { key: "conversation", label: "Conversation" },
-  { key: "stem", label: "Math & Science" },
-  { key: "coding", label: "Coding" },
-];
+const ROLES = [
+  { key: "router", label: "Router", icon: Split, hint: "Picks the expert and writes the memory and summary" },
+  { key: "conversation", ...EXPERTS.conversation },
+  { key: "stem", ...EXPERTS.stem },
+  { key: "coding", ...EXPERTS.coding },
+] as const;
 
-export function ModelConfigurationPanel({ configuration, error, loading, savingRole, resetting, onRefresh, onAssign, onReset }: Props) {
+export function ModelConfigurationPanel({ configuration, error, busy, onRefresh, onAssign, onReset }: Props) {
+  const installed = configuration?.available_models ?? [];
   return (
-    <section className="panel-section model-config-panel" aria-labelledby="model-config-heading">
-      <div className="model-config-heading">
+    <section className="panel-section" aria-labelledby="models-heading">
+      <div className="panel-heading">
         <div>
-          <h3 id="model-config-heading">Model Configuration</h3>
-          <p>Choose from the models currently installed in Ollama.</p>
+          <h3 id="models-heading">Which model does what</h3>
+          <p>Any model installed in Ollama can take a role. The choice is kept after a restart.</p>
         </div>
-        <button type="button" className="tool-button model-refresh" onClick={onRefresh} disabled={loading} aria-label="Refresh models" title="Refresh models">
-          <RefreshCw size={13} className={loading ? "spin" : ""} />
-          <span>{loading ? "Scanning" : "Refresh"}</span>
-        </button>
+        <button type="button" className="icon-button" onClick={onRefresh} disabled={busy} aria-label="Refresh models" title="Refresh models"><RefreshCw size={16} className={busy ? "spin" : ""} /></button>
       </div>
-
-      {error && <div className="model-config-error" role="alert">{error}</div>}
-      {configuration && <div className={`model-runtime-status ${configuration.ollama_reachable ? "" : "offline"}`}><span className={`status-dot ${configuration.ollama_reachable ? "" : "offline"}`} />{configuration.ollama_reachable ? `${configuration.available_models.length} Ollama models available` : "Ollama unavailable"}</div>}
-
-      {loading && !configuration && <div className="model-config-empty">Scanning the local Ollama catalog…</div>}
-      {configuration && configuration.available_models.length === 0 && <div className="model-config-empty">No installed Ollama models were returned. Start Ollama and refresh.</div>}
-
-      {configuration && roles.map(({ key, label }) => {
-        const selected = configuration.assignments[key];
-        const availableNames = configuration.available_models.map((model) => model.name);
-        const options = selected && !availableNames.includes(selected) ? [selected, ...availableNames] : availableNames;
-        return (
-          <label className="model-role" key={key}>
-            <span>{label}</span>
-            <select aria-label={`${label} model`} value={selected ?? ""} disabled={loading || savingRole === key || options.length === 0} onChange={(event) => onAssign(key, event.target.value)}>
-              {selected && !availableNames.includes(selected) && <option value={selected}>{selected} (not installed)</option>}
-              {options.filter((model, index) => options.indexOf(model) === index).map((model) => <option value={model} key={model}>{model}</option>)}
-            </select>
-            {savingRole === key && <small>Applying…</small>}
-          </label>
-        );
-      })}
-
-      <div className="model-config-footer">
-        <span>{configuration ? `${configuration.available_models.length} discovered model${configuration.available_models.length === 1 ? "" : "s"}` : "Model list not loaded"}</span>
-        <button type="button" className="tool-button" onClick={onReset} disabled={!configuration || resetting || loading}><RotateCcw size={13} />{resetting ? "Restoring…" : "Restore defaults"}</button>
-      </div>
+      {error && <div className="notice error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{error}</span></div>}
+      {!configuration && !error && <p className="panel-empty">Looking for installed models…</p>}
+      {configuration && <>
+        {!configuration.ollama_reachable
+          ? <div className="notice"><AlertTriangle size={15} aria-hidden="true" /><span>Ollama is not running, so the installed models cannot be listed.</span></div>
+          : installed.length === 0 && <div className="notice"><AlertTriangle size={15} aria-hidden="true" /><span>Ollama has no models yet. Run .\scripts\pull-models.ps1 to download the four default ones.</span></div>}
+        {ROLES.map(({ key, label, icon: Icon, hint }) => {
+          const selected = configuration.assignments[key];
+          const missing = !installed.some((model) => model.name === selected);
+          return (
+            <label className="model-role" key={key} data-expert={key === "router" ? "auto" : key}>
+              <span><Icon size={15} aria-hidden="true" />{label}</span>
+              <select className="field" aria-label={`${label} model`} value={selected} disabled={busy || installed.length === 0} onChange={(event) => onAssign(key, event.target.value)}>
+                {missing && <option value={selected}>{selected} (not installed)</option>}
+                {installed.map((model) => <option value={model.name} key={model.name}>{model.name}{model.size_bytes ? ` · ${formatBytes(model.size_bytes)}` : ""}</option>)}
+              </select>
+              <small>{hint}</small>
+            </label>
+          );
+        })}
+        <div className="panel-footer"><span>{installed.length} installed</span><button type="button" className="button" onClick={onReset} disabled={busy}><RotateCcw size={14} />Restore defaults</button></div>
+      </>}
     </section>
   );
 }

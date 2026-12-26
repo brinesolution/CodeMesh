@@ -1,7 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ContextSettingsResponse } from "../../api/types";
+
+const api = vi.hoisted(() => ({ getContextSettings: vi.fn(), updateContextSettings: vi.fn(), resetContextSettings: vi.fn() }));
+vi.mock("../../api/client", () => ({ api }));
+
 import { ContextIntelligenceSettings } from "./ContextIntelligenceSettings";
 
 const defaults: ContextSettingsResponse = {
@@ -24,31 +28,44 @@ const defaults: ContextSettingsResponse = {
 };
 
 describe("ContextIntelligenceSettings", () => {
-  it("renders every persisted context control enabled by default", () => {
-    render(<ContextIntelligenceSettings settings={defaults} loading={false} error={null} savingKey={null} resetting={false} onRefresh={vi.fn()} onToggle={vi.fn()} onReset={vi.fn()} />);
-
-    for (const label of ["Shared Context", "Recent Conversation", "Structured Memory", "Rolling Summary", "Reference Resolution", "Smart Context Analysis", "Historical Changes"]) {
-      expect(screen.getByRole("switch", { name: label })).toBeChecked();
-    }
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.getContextSettings.mockResolvedValue(defaults);
   });
 
-  it("shows child preferences as ineffective while retaining their stored values", () => {
-    const settings = { ...defaults, shared_context_enabled: false, effective: { ...defaults.effective, shared_context_enabled: false, recent_context_enabled: false, structured_memory_enabled: false, rolling_summary_enabled: false, reference_resolution_enabled: false, smart_context_analysis_enabled: false, historical_changes_enabled: false } };
-    render(<ContextIntelligenceSettings settings={settings} loading={false} error={null} savingKey={null} resetting={false} onRefresh={vi.fn()} onToggle={vi.fn()} onReset={vi.fn()} />);
-
-    expect(screen.getByRole("switch", { name: "Structured Memory" })).toBeChecked();
-    expect(screen.getByText("Shared Context is off. Child preferences are retained but currently ineffective.")).toBeInTheDocument();
-    expect(screen.getAllByText("OFF", { selector: ".context-toggle-state" })).toHaveLength(7);
+  it("shows every stored switch", async () => {
+    render(<ContextIntelligenceSettings />);
+    expect(await screen.findAllByRole("switch")).toHaveLength(7);
+    for (const control of screen.getAllByRole("switch")) expect(control).toBeChecked();
   });
 
-  it("emits backend setting changes and restore defaults", () => {
-    const onToggle = vi.fn();
-    const onReset = vi.fn();
-    render(<ContextIntelligenceSettings settings={defaults} loading={false} error={null} savingKey={null} resetting={false} onRefresh={vi.fn()} onToggle={onToggle} onReset={onReset} />);
+  it("keeps the other switches' positions when shared context is off, and says they have no effect", async () => {
+    const off = Object.fromEntries(Object.keys(defaults.effective).map((key) => [key, false])) as unknown as ContextSettingsResponse["effective"];
+    api.getContextSettings.mockResolvedValue({ ...defaults, shared_context_enabled: false, effective: off });
+    render(<ContextIntelligenceSettings />);
 
-    fireEvent.click(screen.getByRole("switch", { name: "Rolling Summary" }));
-    fireEvent.click(screen.getByRole("button", { name: "Restore Context Defaults" }));
-    expect(onToggle).toHaveBeenCalledWith("rolling_summary_enabled", false);
-    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("switch", { name: "Shared context" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Memory notes" })).toBeChecked();
+    expect(screen.getByText(/the switches below have no effect/)).toBeInTheDocument();
+  });
+
+  it("saves a switch, shows what the backend stored, and restores the defaults", async () => {
+    api.updateContextSettings.mockResolvedValue({ ...defaults, rolling_summary_enabled: false });
+    api.resetContextSettings.mockResolvedValue(defaults);
+    render(<ContextIntelligenceSettings />);
+
+    fireEvent.click(await screen.findByRole("switch", { name: "Summary" }));
+    expect(api.updateContextSettings).toHaveBeenCalledExactlyOnceWith({ rolling_summary_enabled: false });
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Summary" })).not.toBeChecked());
+    fireEvent.click(screen.getByRole("button", { name: "Restore defaults" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Summary" })).toBeChecked());
+  });
+
+  it("does not move a switch that could not be saved", async () => {
+    api.updateContextSettings.mockRejectedValue(new Error("The settings could not be stored."));
+    render(<ContextIntelligenceSettings />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Summary" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be stored");
+    expect(screen.getByRole("switch", { name: "Summary" })).toBeChecked();
   });
 });

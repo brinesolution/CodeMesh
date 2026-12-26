@@ -10,5 +10,5 @@ const TONE: Record<RuntimeStatus["state"], string> = {
 };
 
 export function StatusLight({ status }: { status: RuntimeStatus }) {
-  return <span className="status-light"><span className={`status-dot ${TONE[status.state]}`} aria-hidden="true" />{status.label}</span>;
+  return <span className="status-light" title={status.problem ?? undefined}><span className={`status-dot ${TONE[status.state]}`} aria-hidden="true" />{status.label}</span>;
 }

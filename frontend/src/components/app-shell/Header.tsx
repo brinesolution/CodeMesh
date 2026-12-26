@@ -1,22 +1,29 @@
-import { Activity, Menu, Moon, Sun } from "lucide-react";
+import { Menu, Network, SlidersHorizontal } from "lucide-react";
 
-import type { Mode } from "../../api/types";
-import { modeLabel } from "../../lib/format";
 import type { RuntimeStatus } from "../../lib/useRuntimeStatus";
+import type { ThemePreference } from "../../theme";
 import { StatusLight } from "./StatusLight";
+import { ThemeSwitch } from "./ThemeSwitch";
 
-interface Props { mode: Mode; status: RuntimeStatus; theme: "light" | "dark"; themePreference: "system" | "light" | "dark"; onToggleTheme: () => void; onUseSystemTheme: () => void; onMenu: () => void; onTelemetry: () => void; }
+interface Props {
+  title: string;
+  status: RuntimeStatus;
+  themePreference: ThemePreference;
+  onThemeChange: (next: ThemePreference) => void;
+  onMenu: () => void;
+  onContextMesh: () => void;
+  onTelemetry: () => void;
+}
 
-export function Header({ mode, status, theme, themePreference, onToggleTheme, onUseSystemTheme, onMenu, onTelemetry }: Props) {
+export function Header({ title, status, themePreference, onThemeChange, onMenu, onContextMesh, onTelemetry }: Props) {
   return (
     <header className="topbar">
       <button type="button" className="icon-button mobile-only" onClick={onMenu} aria-label="Open sidebar"><Menu size={18} /></button>
-      <div className="topbar-title"><h1>{modeLabel(mode)} workspace</h1><p>Ask, build, analyze — all on your local machine.</p></div>
-      <div className="connection" title={status.problem ?? undefined}><StatusLight status={status} /></div>
-      <button type="button" className="icon-button theme-toggle" onClick={onToggleTheme} aria-label={`Switch to ${theme === "dark" ? "day" : "night"} mode`} aria-pressed={theme === "dark"} title="Day and night appearance">{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button>
-      {themePreference !== "system" && <button type="button" className="system-theme-button" onClick={onUseSystemTheme} aria-label="Use system appearance" title="Use system appearance">System</button>}
-      <button type="button" className="icon-button" onClick={onTelemetry} aria-label="Open system telemetry"><Activity size={18} /></button>
+      <h1 title={title}>{title}</h1>
+      <StatusLight status={status} />
+      <ThemeSwitch preference={themePreference} onChange={onThemeChange} />
+      <button type="button" className="button" onClick={onContextMesh} aria-label="Open Context Mesh" title="What this chat knows and what was sent to the model"><Network size={16} /><span className="bar-label">Context Mesh</span></button>
+      <button type="button" className="button" onClick={onTelemetry} aria-label="Open system telemetry" title="Models, memory and settings"><SlidersHorizontal size={16} /><span className="bar-label">System</span></button>
     </header>
   );
 }
-

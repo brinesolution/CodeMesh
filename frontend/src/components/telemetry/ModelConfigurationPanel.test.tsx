@@ -30,14 +30,29 @@ const configuration: ModelConfiguration = {
 };
 
 describe("ModelConfigurationPanel", () => {
-  it("renders live model choices for each role and emits assignments", () => {
-    const onAssign = vi.fn();
-    render(<ModelConfigurationPanel configuration={configuration} error={null} loading={false} savingRole={null} resetting={false} onRefresh={vi.fn()} onAssign={onAssign} onReset={vi.fn()} />);
+  const actions = { onRefresh: vi.fn(), onAssign: vi.fn(), onReset: vi.fn() };
 
-    expect(screen.getByLabelText("Router model")).toBeInTheDocument();
-    expect(screen.getAllByRole("option", { name: "phi4-mini" })).toHaveLength(4);
+  it("offers every installed model for each role and emits the choice", () => {
+    render(<ModelConfigurationPanel configuration={configuration} error={null} busy={false} {...actions} />);
+
+    expect(screen.getByLabelText("Router model")).toHaveValue("qwen3:0.6b");
+    expect(screen.getAllByRole("option", { name: "phi4-mini · 3.9 KB" })).toHaveLength(4);
     fireEvent.change(screen.getByLabelText("Coding model"), { target: { value: "phi4-mini" } });
 
-    expect(onAssign).toHaveBeenCalledWith("coding", "phi4-mini");
+    expect(actions.onAssign).toHaveBeenCalledExactlyOnceWith("coding", "phi4-mini");
+  });
+
+  it("marks a chosen model that is not installed", () => {
+    render(<ModelConfigurationPanel configuration={{ ...configuration, assignments: { ...configuration.assignments, stem: "gone:1b" } }} error={null} busy={false} {...actions} />);
+    expect(screen.getByLabelText("Math & Science model")).toHaveDisplayValue("gone:1b (not installed)");
+    expect(screen.getAllByText(/not installed/)).toHaveLength(1);
+  });
+
+  it("tells a stopped Ollama from one without models", () => {
+    const empty = { ...configuration, available_models: [] };
+    const { rerender } = render(<ModelConfigurationPanel configuration={{ ...empty, ollama_reachable: false }} error={null} busy={false} {...actions} />);
+    expect(screen.getByText(/Ollama is not running/)).toBeInTheDocument();
+    rerender(<ModelConfigurationPanel configuration={empty} error={null} busy={false} {...actions} />);
+    expect(screen.getByText(/has no models yet/)).toBeInTheDocument();
   });
 });

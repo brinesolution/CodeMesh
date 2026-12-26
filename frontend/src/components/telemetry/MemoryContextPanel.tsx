@@ -1,72 +1,64 @@
-import { RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw, X } from "lucide-react";
+import { useState } from "react";
 
-import type { MemoryItem, SessionContext } from "../../api/types";
+import { api } from "../../api/client";
+import type { MemoryKind } from "../../api/types";
+import { formatDate } from "../../lib/format";
+import { NOTE_KINDS, noteSource } from "../../lib/memory";
+import { useResource } from "../../lib/useResource";
+import { Note, NoteForm } from "./NoteText";
 
-interface Props {
-  sessionId: string | null;
-  context: SessionContext | null;
-  loading: boolean;
-  error: string | null;
-  onRefresh: () => void;
+/** What this chat remembers. Everything the models wrote down can be corrected here. */
+export function MemoryContextPanel({ sessionId }: { sessionId: string | null }) {
+  // The key gives each chat its own panel, so an open form never moves to another chat.
+  return sessionId
+    ? <ChatMemory key={sessionId} sessionId={sessionId} />
+    : <p className="panel-empty">Send a first message, and what the chat remembers will appear here.</p>;
 }
 
-function ItemList({ label, items }: { label: string; items: MemoryItem[] }) {
-  return (
-    <section className="context-memory-group">
-      <h4>{label}</h4>
-      {items.length ? <ul>{items.map((item) => <li key={item.id}>{item.text}</li>)}</ul> : <p className="context-empty-line">None recorded</p>}
-    </section>
-  );
-}
-
-export function MemoryContextPanel({ sessionId, context, loading, error, onRefresh }: Props) {
-  if (!sessionId) {
-    return <section className="panel-section context-panel"><div className="context-empty">Select or start a chat to inspect its shared context.</div></section>;
-  }
-
-  const hasContext = Boolean(
-    context?.summary || context?.current_topic || context?.memory.current_goal ||
-    context?.memory.facts.length || context?.memory.decisions.length ||
-    context?.memory.constraints.length || context?.memory.preferences.length ||
-    context?.memory.open_tasks.length || context?.memory.topics.length,
-  );
+function ChatMemory({ sessionId }: { sessionId: string }) {
+  const { data: context, error, busy, refresh, run } = useResource(() => api.getSessionContext(sessionId));
+  const [kind, setKind] = useState<MemoryKind>("facts");
+  const [confirmingRebuild, setConfirmingRebuild] = useState(false);
+  const goal = context?.memory.current_goal;
+  const kinds = context ? NOTE_KINDS.filter((entry) => context.memory[entry.kind].length > 0) : [];
 
   return (
-    <section className="panel-section context-panel" aria-labelledby="context-panel-heading">
-      <div className="context-panel-heading">
-        <div>
-          <h3 id="context-panel-heading">Memory &amp; Context</h3>
-          <p>Router-derived context for this conversation only.</p>
+    <>
+      <section className="panel-section" aria-labelledby="memory-heading">
+        <div className="panel-heading">
+          <div>
+            <h3 id="memory-heading">What this chat remembers</h3>
+            <p>Written down from your messages. Notes that fit a question are sent along with it.</p>
+          </div>
+          <button type="button" className="icon-button" onClick={() => void refresh()} disabled={busy} aria-label="Refresh memory" title="Refresh memory"><RefreshCw size={16} className={busy ? "spin" : ""} /></button>
         </div>
-        <button type="button" className="tool-button" onClick={onRefresh} disabled={loading} aria-label="Refresh context" title="Refresh context">
-          <RefreshCw size={13} className={loading ? "spin" : ""} />
-          <span>{loading ? "Refreshing" : "Refresh"}</span>
-        </button>
-      </div>
-      {error && <div className="model-config-error" role="alert">{error}</div>}
-      {loading && !context && <div className="context-empty">Loading shared context…</div>}
-      {context && <>
-        <div className="context-status-card">
-          <div><span>Status</span><strong>{hasContext ? "Active" : "Empty"}</strong></div>
-          <div><span>Topic</span><strong>{context.current_topic ?? "Not identified"}</strong></div>
-          <div><span>Recent turns</span><strong>{context.recent_context_turns}</strong></div>
-          <div><span>Router</span><strong>{context.router_model ?? "Not used yet"}</strong></div>
-          <div><span>Memory model</span><strong>{context.last_memory_model ?? "Not used yet"}</strong></div>
-          <div><span>Summary model</span><strong>{context.last_summary_model ?? "Not used yet"}</strong></div>
-        </div>
-        <section className="context-summary">
-          <h4>Summary</h4>
-          <p>{context.summary || "No rolling summary yet. It will appear as this chat becomes longer."}</p>
-        </section>
-        <section className="context-goal"><h4>Current goal</h4><p>{context.memory.current_goal ?? "No current goal recorded."}</p></section>
-        <ItemList label="Facts" items={context.memory.facts} />
-        <ItemList label="Decisions" items={context.memory.decisions} />
-        <ItemList label="Constraints" items={context.memory.constraints} />
-        <ItemList label="Preferences" items={context.memory.preferences} />
-        <ItemList label="Open tasks" items={context.memory.open_tasks} />
-        <section className="context-memory-group"><h4>Topics</h4><p>{context.memory.topics.length ? context.memory.topics.join(" · ") : "None recorded"}</p></section>
-        <div className="context-meta">Summary through message {context.summary_through_message_id ?? "—"}{context.last_updated ? ` · Updated ${new Date(context.last_updated).toLocaleString()}` : ""}</div>
-      </>}
-    </section>
+        {error && <div className="notice error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{error}</span></div>}
+        {!context && !error && <p className="panel-empty">Loading…</p>}
+        {context && <>
+          {goal && <div className="note-group"><h4>Goal</h4><Note name="goal" text={goal} busy={busy} onEdit={(text) => run(() => api.setGoal(sessionId, text))} onForget={() => void run(() => api.setGoal(sessionId, null))} /></div>}
+          {kinds.map(({ kind: category, label }) => (
+            <div className="note-group" key={category}>
+              <h4>{label}</h4>
+              {context.memory[category].map((item) => <Note key={item.id} name={item.text} text={item.text} detail={noteSource(item)} busy={busy} onEdit={(text) => run(() => api.editNote(sessionId, item.id, text))} onForget={() => void run(() => api.deleteNote(sessionId, item.id))} />)}
+            </div>
+          ))}
+          {!goal && kinds.length === 0 && <p className="panel-empty">Nothing yet. Say something worth keeping, such as “the budget is $500”, or add a note yourself.</p>}
+          <NoteForm label="Add something to remember" submitLabel="Add" busy={busy} onSubmit={(text) => run(() => api.addNote(sessionId, kind, text))}>
+            <select className="field" aria-label="Kind of note" value={kind} onChange={(event) => setKind(event.target.value as MemoryKind)}>{NOTE_KINDS.map((entry) => <option key={entry.kind} value={entry.kind}>{entry.one}</option>)}</select>
+          </NoteForm>
+          {context.memory.topics.length > 0 && <div className="note-group"><h4>Topics</h4><div className="topic-list">{context.memory.topics.map((topic) => <span className="pill" key={topic}>{topic}<button type="button" className="icon-button" onClick={() => void run(() => api.deleteTopic(sessionId, topic))} disabled={busy} aria-label={`Forget topic ${topic}`} title="Forget"><X size={12} /></button></span>)}</div></div>}
+        </>}
+      </section>
+      {context && <section className="panel-section" aria-labelledby="summary-heading">
+        <h3 id="summary-heading">Summary of older messages</h3>
+        {context.summary
+          ? <><p className="summary-text">{context.summary}</p>{context.summary_through_message_id != null && <p className="panel-note">Covers the chat up to message #{context.summary_through_message_id}.</p>}</>
+          : <p className="panel-note">Not needed yet. It is written once the chat no longer fits in the recent messages.</p>}
+        {confirmingRebuild
+          ? <div className="panel-footer"><span>This reads the whole chat again and replaces your own edits. It can take a few minutes.</span><button type="button" className="button danger" onClick={() => { setConfirmingRebuild(false); void run(() => api.rebuildContext(sessionId)); }}>Rebuild</button><button type="button" className="button" autoFocus onClick={() => setConfirmingRebuild(false)}>Keep as it is</button></div>
+          : <div className="panel-footer"><span>{context.last_updated ? `Updated ${formatDate(context.last_updated)}` : ""}</span><button type="button" className="button" onClick={() => setConfirmingRebuild(true)} disabled={busy}>{busy ? "Working…" : "Rebuild from the chat"}</button></div>}
+      </section>}
+    </>
   );
 }

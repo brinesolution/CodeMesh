@@ -3,6 +3,10 @@ import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/pris
 
 import { useDocumentTheme } from "../../theme";
 
+// Both themes ship comments too faint to read on this background.
+const LIGHT = { ...oneLight, comment: { ...oneLight.comment, color: "#5f6978" } };
+const DARK = { ...oneDark, comment: { ...oneDark.comment, color: "#929ba8" } };
+
 interface Props { language: string; value: string; }
 
 /** Names local models use for a language that Prism knows under another one. */
@@ -13,7 +17,7 @@ export default function HighlightedCode({ language, value }: Props) {
   const theme = useDocumentTheme();
   const name = language.toLowerCase();
   return (
-    <SyntaxHighlighter language={PRISM_NAMES[name] ?? (name || "text")} style={theme === "light" ? oneLight : oneDark} customStyle={{ background: "transparent" }}>
+    <SyntaxHighlighter language={PRISM_NAMES[name] ?? (name || "text")} style={theme === "light" ? LIGHT : DARK} customStyle={{ background: "transparent" }}>
       {value}
     </SyntaxHighlighter>
   );

@@ -6,4 +6,4 @@ class TestResizeObserver {
   disconnect() {}
 }
 
-Object.defineProperty(globalThis, "ResizeObserver", { value: TestResizeObserver });
+Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, writable: true, value: TestResizeObserver });

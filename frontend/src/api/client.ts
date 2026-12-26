@@ -1,4 +1,4 @@
-import type { ContextIntelligenceSettings, ContextSettingsResponse, Mode, ModelConfiguration, ModelRole, RuntimeHealth, SessionContext, SessionDetail, SessionHistoryCursor, SessionSummary, StreamEvent, SystemSnapshot } from "./types";
+import type { ContextIntelligenceSettings, ContextSettingsResponse, MemoryKind, Mode, ModelConfiguration, ModelRole, RuntimeHealth, SessionContext, SessionDetail, SessionHistoryCursor, SessionSummary, StreamEvent, SystemSnapshot } from "./types";
 import { getContextMesh } from "../features/context-mesh/api/contextMeshApi";
 import { parseNdjsonChunk } from "./stream";
 
@@ -63,6 +63,18 @@ export const api = {
     }),
   resetModels: () => request<ModelConfiguration>("/models/reset", { method: "POST" }),
   getSessionContext: (id: string) => request<SessionContext>(`/sessions/${id}/context`),
+  // Each change to the memory answers with the whole updated context.
+  addNote: (id: string, category: MemoryKind, text: string) =>
+    request<SessionContext>(`/sessions/${id}/context/memory`, { method: "POST", body: JSON.stringify({ category, text }) }),
+  editNote: (id: string, noteId: string, text: string) =>
+    request<SessionContext>(`/sessions/${id}/context/memory/${encodeURIComponent(noteId)}`, { method: "PATCH", body: JSON.stringify({ text }) }),
+  deleteNote: (id: string, noteId: string) =>
+    request<SessionContext>(`/sessions/${id}/context/memory/${encodeURIComponent(noteId)}`, { method: "DELETE" }),
+  setGoal: (id: string, goal: string | null) =>
+    request<SessionContext>(`/sessions/${id}/context/goal`, { method: "PUT", body: JSON.stringify({ goal }) }),
+  deleteTopic: (id: string, name: string) =>
+    request<SessionContext>(`/sessions/${id}/context/topics?${new URLSearchParams({ name }).toString()}`, { method: "DELETE" }),
+  rebuildContext: (id: string) => request<SessionContext>(`/sessions/${id}/context/rebuild`, { method: "POST" }),
   getContextSettings: () => request<ContextSettingsResponse>("/settings/context"),
   updateContextSettings: (patch: Partial<ContextIntelligenceSettings>) =>
     request<ContextSettingsResponse>("/settings/context", {

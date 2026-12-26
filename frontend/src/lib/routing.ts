@@ -37,7 +37,7 @@ export function routeDataFromMessage(
     mode: restoredMode,
     expert: message.route,
     confidence: message.route_confidence ?? null,
-    reason: restoredMode === "auto" ? "Restored from the saved Auto route." : "Manual specialist selection recorded with the response.",
+    reason: "", // not stored with the message
     router_model: restoredMode === "auto" ? routerModel ?? null : null,
     latency_ms: message.route_latency_ms ?? null,
     routing_fallback: false,
@@ -65,5 +65,5 @@ export function metricsDataFromMessage(message: ChatMessage | undefined, fallbac
 export function validationDataFromMessage(message: ChatMessage | undefined, fallback?: ValidationData): ValidationData | undefined {
   if (!message?.validation_status) return fallback;
   const kind = message.route === "coding" ? "code" : message.route === "stem" ? "stem" : "none";
-  return { kind, status: message.validation_status, detail: message.validation_status === "valid" ? "Recorded as valid." : undefined };
+  return { kind, status: message.validation_status, detail: message.validation_status === "valid" ? "Passed" : undefined };
 }

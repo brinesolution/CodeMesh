@@ -161,6 +161,8 @@ export interface MemoryItem {
   topic: string | null;
 }
 
+export type MemoryKind = "facts" | "decisions" | "constraints" | "preferences" | "open_tasks";
+
 export interface StructuredMemory {
   facts: MemoryItem[];
   decisions: MemoryItem[];

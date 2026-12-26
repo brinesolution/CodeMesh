@@ -1,54 +1,89 @@
+/* Every colour in the app comes from here. Both themes define the same names, so no other file
+   needs to know which theme is active. index.html sets data-theme before the first paint. */
+
 :root {
-  color-scheme: light dark;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  --bg: #090d12;
-  --bg-elevated: #0e141c;
-  --surface: #111923;
-  --surface-strong: #16212d;
-  --surface-hover: #1a2837;
-  --border: rgba(151, 174, 199, 0.16);
-  --border-strong: rgba(151, 174, 199, 0.28);
-  --text: #f0f6fc;
-  --text-soft: #c7d3df;
-  --muted: #8493a4;
-  --accent: #49c5ff;
-  --accent-strong: #1c95f4;
-  --accent-violet: #a88bff;
-  --success: #56db9b;
-  --warning: #ffc467;
-  --danger: #ff7e91;
-  --shadow: 0 24px 70px rgba(0, 0, 0, 0.32);
-  --surface-sidebar: rgba(11, 16, 23, .94);
-  --surface-control: rgba(17, 25, 35, .72);
-  --surface-topbar: rgba(9, 13, 18, .68);
-  --surface-card: linear-gradient(160deg, rgba(22, 33, 45, .75), rgba(14, 20, 28, .75));
-  --surface-route: rgba(14, 20, 28, .7);
-  --surface-telemetry: #0c1219;
-  --surface-code: #0a0f15;
-  --surface-dialog: linear-gradient(145deg, rgba(15, 23, 32, .98), rgba(8, 13, 19, .98));
-  --surface-mesh-tabs: rgba(11, 17, 24, .72);
-  --surface-search: rgba(17, 25, 35, .7);
-  --surface-minimap: rgba(17, 25, 35, .9);
-  --surface-hover-card: rgba(12, 18, 25, .95);
-  --surface-node: linear-gradient(145deg, rgba(23, 34, 47, .96), rgba(13, 20, 28, .96));
-  --surface-context-panel: rgba(17, 25, 35, .68);
-  --surface-settings: rgba(8, 13, 19, .4);
-  --surface-timeline: rgba(17, 25, 35, .65);
-  --surface-empty: rgba(17, 25, 35, .72);
-  --surface-jump: rgba(17, 25, 35, .96);
-  --surface-composer: rgba(17, 25, 35, .92);
-  --composer-fade: rgba(9, 13, 18, .92);
-  --text-code: #a8e8ff;
-  --text-alert: #ffb0bb;
-  --bg-alert: rgba(103, 25, 46, .2);
-  --border-alert: rgba(255, 126, 145, .34);
-  --text-warning: #ffd494;
-  --bg-warning: rgba(108, 73, 20, .18);
-  --border-warning: rgba(255, 190, 92, .28);
-  --border-toggle-row: rgba(255, 255, 255, .045);
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --sidebar-width: 264px;
-  --telemetry-width: 320px;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Roboto", sans-serif;
+  --font-title: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Roboto", sans-serif;
+  --font-code: "Cascadia Code", "Consolas", ui-monospace, "SF Mono", "Menlo", monospace;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+  --sidebar-width: 272px;
+  --panel-width: 408px;
+  --column-width: 800px;
 }
 
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #eceff3;
+  --surface-3: #dfe4eb;
+  --border: #dbe0e7;
+  --border-strong: #bcc5d1;
+  --text: #191f28;
+  --text-2: #414b59;
+  --muted: #5f6978;
+  --accent: #2158c9;
+  --accent-hover: #1a48a8;
+  --accent-soft: #e5ecfb;
+  --on-accent: #ffffff;
+  --success: #1a7a4c;
+  --warning: #855000;
+  --warning-soft: #fdf3dc;
+  --warning-border: #e8cd92;
+  --danger: #b3261e;
+  --danger-soft: #fcebea;
+  --danger-border: #eab7b3;
+  --conversation: #a8480c;
+  --conversation-soft: #fbece1;
+  --stem: #6a41c4;
+  --stem-soft: #efe9fb;
+  --coding: #0a7560;
+  --coding-soft: #dff3ee;
+  --backdrop: rgba(25, 31, 40, .38);
+  --shadow-s: 0 1px 2px rgba(25, 31, 40, .07);
+  --shadow-l: 0 18px 50px rgba(25, 31, 40, .18);
+  --grid-dot: #d5dbe3;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1114;
+  --surface: #171a1f;
+  --surface-2: #1f2329;
+  --surface-3: #2a3038;
+  --border: #2a2f37;
+  --border-strong: #444c58;
+  --text: #e9ecf1;
+  --text-2: #c0c7d1;
+  --muted: #929ba8;
+  --accent: #82aaff;
+  --accent-hover: #a0bfff;
+  --accent-soft: #1b2742;
+  --on-accent: #0a1630;
+  --success: #4fc98a;
+  --warning: #f0b95b;
+  --warning-soft: #2e240f;
+  --warning-border: #5a461c;
+  --danger: #ff8d84;
+  --danger-soft: #331a1a;
+  --danger-border: #642f2e;
+  --conversation: #f2a066;
+  --conversation-soft: #33231a;
+  --stem: #b89eff;
+  --stem-soft: #282138;
+  --coding: #58d1b3;
+  --coding-soft: #152d28;
+  --backdrop: rgba(0, 0, 0, .58);
+  --shadow-s: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-l: 0 18px 50px rgba(0, 0, 0, .5);
+  --grid-dot: #272c34;
+}
+
+/* An element about one expert only names it; the colour follows. */
+[data-expert] { --expert: var(--accent); --expert-soft: var(--accent-soft); }
+[data-expert="conversation"] { --expert: var(--conversation); --expert-soft: var(--conversation-soft); }
+[data-expert="stem"] { --expert: var(--stem); --expert-soft: var(--stem-soft); }
+[data-expert="coding"] { --expert: var(--coding); --expert-soft: var(--coding-soft); }

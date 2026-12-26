@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ api: { listSessions: vi.fn(), getSession: vi.f
 vi.mock("./api/client", () => mocks);
 vi.mock("./features/context-mesh/hooks/useContextMesh", () => ({ useContextMesh: () => ({ data: null, loading: false, error: null, refresh: vi.fn() }) }));
 vi.mock("./components/app-shell/Sidebar", () => ({ Sidebar: ({ sessions, onSelect, onNew }: any) => <aside>{sessions.map((session: any) => <button key={session.id} onClick={() => onSelect(session.id)}>{session.title}</button>)}<button onClick={onNew}>New chat</button></aside> }));
-vi.mock("./components/app-shell/Header", () => ({ Header: ({ status, onToggleTheme, onUseSystemTheme, theme, themePreference }: any) => <><b data-testid="status">{status.label}</b><button aria-label={theme === "dark" ? "Switch to day mode" : "Switch to night mode"} onClick={onToggleTheme}>Theme</button>{themePreference !== "system" && <button aria-label="Use system appearance" onClick={onUseSystemTheme}>System</button>}</> }));
+vi.mock("./components/app-shell/Header", () => ({ Header: ({ title, status, themePreference, onThemeChange }: any) => <><h1>{title}</h1><b data-testid="status">{status.label}</b><i data-testid="preference">{themePreference}</i><button onClick={() => onThemeChange("dark")}>Dark</button><button onClick={() => onThemeChange("system")}>System</button></> }));
 vi.mock("./components/chat/ChatView", () => ({ ChatView: ({ phase, sessionId, messages, input, onInput, onSend, onStop, isStreaming, onRegenerate, hasEarlierMessages, loadingEarlier, onLoadEarlier, error }: any) => <main data-session-id={sessionId ?? ""}><output>{messages.map((message: any) => message.content).join("|")}</output>{error && <div role="alert">{error}</div>}<input aria-label="Message" value={input} onChange={(event) => onInput(event.target.value)} /><button onClick={onSend}>Send</button><button onClick={onStop}>Stop</button><button onClick={onRegenerate}>Resend</button>{hasEarlierMessages && <button onClick={onLoadEarlier} disabled={loadingEarlier}>Load earlier messages</button>}<span>{isStreaming ? "streaming" : "idle"}</span>{isStreaming && phase && <p role="status">{phase}</p>}</main> }));
 vi.mock("./components/telemetry/TelemetryDrawer", () => ({ TelemetryDrawer: () => null }));
 vi.mock("./features/context-mesh/ContextMeshOverlay", () => ({ ContextMeshOverlay: () => null }));
@@ -31,6 +31,15 @@ describe("App stream ownership", () => {
     mocks.api.getSessionContext.mockResolvedValue(null);
     mocks.api.health.mockResolvedValue({ status: "ok", backend: "up", ollama: "up", database: "up", models: [] });
     mocks.streamChat.mockImplementation((_input: unknown, signal: AbortSignal, onEvent: (event: StreamEvent) => void) => new Promise<void>((resolve) => { streams.push({ signal, onEvent, resolve }); }));
+  });
+
+  it("shows the title of the chat on screen", async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveTextContent("First chat"));
+    fireEvent.click(screen.getByRole("button", { name: "Second chat" }));
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveTextContent("Second chat"));
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.getByRole("heading")).toHaveTextContent("New chat");
   });
 
   it("aborts and ignores events from the prior session after switching chats", async () => {
@@ -190,10 +199,11 @@ describe("App stream ownership", () => {
     media.matches = false;
     act(() => onMediaChange?.());
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
-    fireEvent.click(screen.getByRole("button", { name: "Switch to night mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(localStorage.getItem("codemesh-theme-preference")).toBe("dark");
-    fireEvent.click(screen.getByRole("button", { name: "Use system appearance" }));
+    expect(screen.getByTestId("preference")).toHaveTextContent("dark");
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
     expect(localStorage.getItem("codemesh-theme-preference")).toBeNull();
     media.matches = true;
