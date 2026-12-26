@@ -30,6 +30,17 @@ class RouterService:
         assert self._router_spec is not None
         return self._router_spec
 
+    async def warm_up(self) -> None:
+        """Load the router now. Its first load can outlast the time a message may wait for it."""
+        await self.gateway.generate(
+            model=self._current_router().model,
+            messages=[
+                {"role": "system", "content": ROUTER_SYSTEM_PROMPT},
+                {"role": "user", "content": "Hello"},
+            ],
+            structured=ROUTE_SCHEMA,
+        )
+
     async def route(
         self,
         message: str,

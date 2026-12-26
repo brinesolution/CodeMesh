@@ -19,6 +19,8 @@ os.environ["CODEMESH_DATABASE_URL"] = (
     "sqlite:///file:codemesh-tests?mode=memory&cache=shared&uri=true"
 )
 os.environ["CODEMESH_ALLOWED_HOSTS"] = "testserver"
+# No test may talk to a real Ollama that happens to run on this computer.
+os.environ["CODEMESH_WARM_ROUTER_ON_STARTUP"] = "false"
 
 
 class FakeGateway:
