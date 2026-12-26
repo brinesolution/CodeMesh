@@ -1,4 +1,4 @@
-import type { ContextIntelligenceSettings, ContextSettingsResponse, Mode, ModelConfiguration, ModelRole, SessionContext, SessionDetail, SessionHistoryCursor, SessionSummary, StreamEvent, SystemSnapshot } from "./types";
+import type { ContextIntelligenceSettings, ContextSettingsResponse, Mode, ModelConfiguration, ModelRole, RuntimeHealth, SessionContext, SessionDetail, SessionHistoryCursor, SessionSummary, StreamEvent, SystemSnapshot } from "./types";
 import { getContextMesh } from "../features/context-mesh/api/contextMeshApi";
 import { parseNdjsonChunk } from "./stream";
 
@@ -9,17 +9,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const payload = (await response.json()) as { detail?: string };
-      message = payload.detail ?? message;
-    } catch {
-      // Keep the stable fallback when the backend is unavailable.
-    }
-    throw new Error(message);
-  }
+  if (!response.ok) throw new Error(await failureText(response, "Request failed"));
   return (await response.json()) as T;
+}
+
+/** The backend's own explanation; a validation error (422) arrives as a list of field problems. */
+async function failureText(response: Response, fallback: string): Promise<string> {
+  const generic = `${fallback} (${response.status})`;
+  try {
+    const { detail } = (await response.json()) as { detail?: unknown };
+    if (typeof detail === "string" && detail) return detail;
+    if (Array.isArray(detail)) {
+      const problems = detail.map((item) => (item as { msg?: unknown } | null)?.msg).filter((text): text is string => typeof text === "string");
+      if (problems.length > 0) return problems.join(" ");
+    }
+  } catch {
+    // Not JSON (for example a proxy error page); the generic text is all there is.
+  }
+  return generic;
+}
+
+/** `/health` answers 503 with the same body when the database is down, so read the body either way. */
+async function health(): Promise<RuntimeHealth> {
+  const response = await fetch(`${API_BASE}/api/v1/health`);
+  const payload = (await response.json()) as Partial<RuntimeHealth>;
+  if (payload.backend !== "up" || !payload.models) throw new Error(`Health check failed (${response.status})`);
+  return payload as RuntimeHealth;
 }
 
 export const api = {
@@ -38,6 +53,7 @@ export const api = {
       body: JSON.stringify({ preferred_mode: preferredMode, title }),
     }),
   deleteSession: (id: string) => request<{ deleted: boolean }>(`/sessions/${id}`, { method: "DELETE" }),
+  health,
   system: () => request<SystemSnapshot>("/system"),
   listModels: () => request<ModelConfiguration>("/models"),
   assignModel: (role: ModelRole, model: string) =>
@@ -68,9 +84,8 @@ export async function streamChat(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message: input.message, mode: input.mode, session_id: input.sessionId, regenerate: input.regenerate ?? false }),
   });
-  if (!response.ok || !response.body) {
-    throw new Error(response.ok ? "The local stream was empty." : `Chat request failed (${response.status})`);
-  }
+  if (!response.ok) throw new Error(await failureText(response, "Chat request failed"));
+  if (!response.body) throw new Error("The local stream was empty.");
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

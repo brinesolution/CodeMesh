@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, Braces, FlaskConical, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowDown, Braces, FlaskConical, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
 
 import type { ChatMessage, Mode } from "../../api/types";
 import { MessageBubble } from "./MessageBubble";
 import { Composer } from "../composer/Composer";
+import type { RuntimeStatus } from "../../lib/useRuntimeStatus";
 import { useStableCallback } from "../../lib/useStableCallback";
 
 interface Props {
   phase?: string | null;
+  status?: RuntimeStatus;
+  onChooseModels?: () => void;
   sessionId: string | null;
   routerModel: string | null;
   messages: ChatMessage[];
@@ -34,7 +37,7 @@ const prompts: Array<{ mode: Mode; title: string; description: string; prompt: s
   { mode: "coding", title: "Coding", description: "Write, debug, and reason about software.", prompt: "Write merge sort in Java.", icon: Braces },
 ];
 
-export function ChatView({ phase, sessionId, routerModel, messages, input, mode, isStreaming, sessionLoading, error, hasEarlierMessages, loadingEarlier, onLoadEarlier, onInput, onModeChange, onSend, onStop, onPrompt, onRegenerate, onContinue }: Props) {
+export function ChatView({ phase, status, onChooseModels, sessionId, routerModel, messages, input, mode, isStreaming, sessionLoading, error, hasEarlierMessages, loadingEarlier, onLoadEarlier, onInput, onModeChange, onSend, onStop, onPrompt, onRegenerate, onContinue }: Props) {
   // Stable identities, so a new token re-renders the answer being written and not the whole chat.
   const regenerate = useStableCallback(onRegenerate);
   const continueAnswer = useStableCallback(onContinue);
@@ -109,6 +112,7 @@ export function ChatView({ phase, sessionId, routerModel, messages, input, mode,
     </main></div>
     <div className="composer-wrap">
       {showJumpToLatest && <div className="composer-tools chat-content"><button type="button" className="jump-latest" onClick={jumpToLatest}><ArrowDown size={14} />Jump to latest</button></div>}
+      {status?.problem && <div className="chat-content composer-alert"><div className="runtime-notice" role="status"><AlertTriangle size={14} /><span>{status.problem}</span>{status.state === "models-missing" && onChooseModels && <button type="button" className="tool-button" onClick={onChooseModels}>Choose models</button>}</div></div>}
       {error && <div className="chat-content composer-alert"><div className="alert" role="alert">{error}</div></div>}
       <div className="chat-content composer-content">{sessionLoading && <p className="session-loading-status" role="status">Loading conversation…</p>}{isStreaming && phase && <p className="session-loading-status" role="status" aria-live="polite">{phase}</p>}<Composer value={input} mode={mode} isStreaming={isStreaming} disabled={sessionLoading} onChange={onInput} onModeChange={onModeChange} onSend={onSend} onStop={onStop} /></div>
     </div>

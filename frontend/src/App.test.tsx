@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ api: { listSessions: vi.fn(), getSession: vi.fn(), createSession: vi.fn(), listModels: vi.fn(), getSessionContext: vi.fn(), system: vi.fn() }, streamChat: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: { listSessions: vi.fn(), getSession: vi.fn(), createSession: vi.fn(), listModels: vi.fn(), getSessionContext: vi.fn(), system: vi.fn(), health: vi.fn() }, streamChat: vi.fn() }));
 
 vi.mock("./api/client", () => mocks);
 vi.mock("./features/context-mesh/hooks/useContextMesh", () => ({ useContextMesh: () => ({ data: null, loading: false, error: null, refresh: vi.fn() }) }));
 vi.mock("./components/app-shell/Sidebar", () => ({ Sidebar: ({ sessions, onSelect, onNew }: any) => <aside>{sessions.map((session: any) => <button key={session.id} onClick={() => onSelect(session.id)}>{session.title}</button>)}<button onClick={onNew}>New chat</button></aside> }));
-vi.mock("./components/app-shell/Header", () => ({ Header: ({ onToggleTheme, onUseSystemTheme, theme, themePreference }: any) => <><button aria-label={theme === "dark" ? "Switch to day mode" : "Switch to night mode"} onClick={onToggleTheme}>Theme</button>{themePreference !== "system" && <button aria-label="Use system appearance" onClick={onUseSystemTheme}>System</button>}</> }));
+vi.mock("./components/app-shell/Header", () => ({ Header: ({ status, onToggleTheme, onUseSystemTheme, theme, themePreference }: any) => <><b data-testid="status">{status.label}</b><button aria-label={theme === "dark" ? "Switch to day mode" : "Switch to night mode"} onClick={onToggleTheme}>Theme</button>{themePreference !== "system" && <button aria-label="Use system appearance" onClick={onUseSystemTheme}>System</button>}</> }));
 vi.mock("./components/chat/ChatView", () => ({ ChatView: ({ phase, sessionId, messages, input, onInput, onSend, onStop, isStreaming, onRegenerate, hasEarlierMessages, loadingEarlier, onLoadEarlier, error }: any) => <main data-session-id={sessionId ?? ""}><output>{messages.map((message: any) => message.content).join("|")}</output>{error && <div role="alert">{error}</div>}<input aria-label="Message" value={input} onChange={(event) => onInput(event.target.value)} /><button onClick={onSend}>Send</button><button onClick={onStop}>Stop</button><button onClick={onRegenerate}>Resend</button>{hasEarlierMessages && <button onClick={onLoadEarlier} disabled={loadingEarlier}>Load earlier messages</button>}<span>{isStreaming ? "streaming" : "idle"}</span>{isStreaming && phase && <p role="status">{phase}</p>}</main> }));
 vi.mock("./components/telemetry/TelemetryDrawer", () => ({ TelemetryDrawer: () => null }));
 vi.mock("./features/context-mesh/ContextMeshOverlay", () => ({ ContextMeshOverlay: () => null }));
@@ -29,6 +29,7 @@ describe("App stream ownership", () => {
     mocks.api.createSession.mockResolvedValue({ id: "new", title: "New chat", created_at: "", updated_at: "", preferred_mode: "auto" });
     mocks.api.listModels.mockResolvedValue({ assignments: { router: "", conversation: "", stem: "", coding: "" } });
     mocks.api.getSessionContext.mockResolvedValue(null);
+    mocks.api.health.mockResolvedValue({ status: "ok", backend: "up", ollama: "up", database: "up", models: [] });
     mocks.streamChat.mockImplementation((_input: unknown, signal: AbortSignal, onEvent: (event: StreamEvent) => void) => new Promise<void>((resolve) => { streams.push({ signal, onEvent, resolve }); }));
   });
 
@@ -211,6 +212,27 @@ describe("App stream ownership", () => {
     // Retrying by selecting the same conversation recovers.
     fireEvent.click(screen.getByRole("button", { name: "First chat" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("does not claim to be ready while Ollama is down, even though chats load", async () => {
+    mocks.api.health.mockResolvedValue({ status: "ok", backend: "up", ollama: "down", database: "up", models: [] });
+    render(<App />);
+    await screen.findByRole("button", { name: "First chat" });
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("Ollama offline"));
+  });
+
+  it("loads the chats when a backend that was not running at start comes up", async () => {
+    mocks.api.health.mockRejectedValue(new TypeError("Failed to fetch"));
+    mocks.api.listSessions.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("Backend offline"));
+    expect(screen.queryByRole("button", { name: "First chat" })).not.toBeInTheDocument();
+
+    mocks.api.health.mockResolvedValue({ status: "ok", backend: "up", ollama: "up", database: "up", models: [] });
+    act(() => { window.dispatchEvent(new Event("focus")); });
+
+    expect(await screen.findByRole("button", { name: "First chat" })).toBeInTheDocument();
+    expect(screen.getByTestId("status")).toHaveTextContent("Ready");
   });
 
   it("keeps New Chat selected when the initial session list resolves later", async () => {

@@ -10,6 +10,7 @@ import { ContextIntelligenceSettings as ContextIntelligenceSettingsPanel } from 
 
 interface Props {
   open: boolean;
+  initialTab?: DrawerTab;
   system: SystemSnapshot | null;
   route?: RouteData;
   metrics?: MetricsData;
@@ -37,22 +38,22 @@ interface Props {
   onClose: () => void;
 }
 
-type DrawerTab = "overview" | "models" | "context";
+export type DrawerTab = "overview" | "models" | "context";
 const TABS: Array<{ id: DrawerTab; label: string }> = [{ id: "overview", label: "Overview" }, { id: "models", label: "Models" }, { id: "context", label: "Context" }];
 
 function Meter({ label, value, detail }: { label: string; value: number | null | undefined; detail: string }) {
   return <div className="metric-row"><span>{label}</span><div className="meter"><span style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }} /></div><span>{detail}</span></div>;
 }
 
-export function TelemetryDrawer({ open, system, route, metrics, modelConfiguration, modelError, modelsLoading, savingModelRole, resettingModels, onRefreshModels, onAssignModel, onResetModels, contextSettings, contextSettingsError, contextSettingsLoading, savingContextKey, resettingContext, onRefreshContextSettings, onToggleContextSetting, onResetContextSettings, sessionId, sessionContext, contextError, contextLoading, onRefreshContext, onClose }: Props) {
+export function TelemetryDrawer({ open, initialTab = "overview", system, route, metrics, modelConfiguration, modelError, modelsLoading, savingModelRole, resettingModels, onRefreshModels, onAssignModel, onResetModels, contextSettings, contextSettingsError, contextSettingsLoading, savingContextKey, resettingContext, onRefreshContextSettings, onToggleContextSetting, onResetContextSettings, sessionId, sessionContext, contextError, contextLoading, onRefreshContext, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<DrawerTab>("overview");
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useModalFocus(dialogRef, onClose, { active: open, initialFocusRef: closeRef });
 
   useEffect(() => {
-    if (open) setActiveTab("overview");
-  }, [open]);
+    if (open) setActiveTab(initialTab);
+  }, [initialTab, open]);
 
   const selectTab = (tab: DrawerTab) => {
     setActiveTab(tab);
@@ -91,7 +92,7 @@ export function TelemetryDrawer({ open, system, route, metrics, modelConfigurati
           <Meter label="GPU" value={system?.gpu_utilization_percent} detail={formatPercent(system?.gpu_utilization_percent)} />
           <Meter label="VRAM" value={vramPercent} detail={system ? `${formatBytes(system.vram_used_bytes)} / ${formatBytes(system.vram_total_bytes)}` : "—"} />
         </section>
-        <section className="panel-section"><h3>Runtime</h3><div className="telemetry-card"><dl><dt><Cpu size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />GPU</dt><dd>{system?.gpu_name ?? "Unavailable"}</dd><dt><MemoryStick size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Active model</dt><dd>{system?.active_model ?? metrics?.model ?? "Idle"}</dd><dt><HardDrive size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Ollama</dt><dd>{system?.ollama_reachable ? "Reachable" : "Unavailable"}</dd></dl></div></section>
+        <section className="panel-section"><h3>Runtime</h3><div className="telemetry-card"><dl><dt><Cpu size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />GPU</dt><dd>{system?.gpu_name ?? "Unavailable"}</dd><dt><MemoryStick size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Active model</dt><dd>{system?.active_model ?? metrics?.model ?? "Idle"}</dd><dt><HardDrive size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Ollama</dt><dd>{system == null ? "Checking…" : system.ollama_reachable ? "Reachable" : "Unavailable"}</dd></dl></div></section>
       </>}
       </div>
     </aside>

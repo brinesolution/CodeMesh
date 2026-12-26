@@ -122,6 +122,14 @@ export interface SystemSnapshot {
   telemetry_available: boolean;
 }
 
+export interface RuntimeHealth {
+  status: string;
+  backend: "up";
+  ollama: "up" | "down";
+  database: "up" | "down";
+  models: Array<{ key: ModelRole; model: string; installed: boolean }>;
+}
+
 export interface InstalledModel {
   name: string;
   size_bytes: number | null;
