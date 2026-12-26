@@ -141,6 +141,19 @@ describe("App stream ownership", () => {
     expect(screen.getByRole("main")).not.toHaveTextContent("half of a new");
   });
 
+  it("shows a burst of tokens completely and in order when the answer ends", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: "First chat" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "question" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(streams).toHaveLength(1));
+    act(() => {
+      for (let index = 0; index < 50; index += 1) streams[0]!.onEvent({ type: "token", data: { text: `${index},` } });
+      streams[0]!.onEvent({ type: "done", data: {} });
+    });
+    expect(screen.getByRole("main")).toHaveTextContent(Array.from({ length: 50 }, (_, index) => `${index},`).join(""));
+  });
+
   it("reports an answer whose connection closed early instead of treating it as complete", async () => {
     render(<App />);
     await screen.findByRole("button", { name: "First chat" });

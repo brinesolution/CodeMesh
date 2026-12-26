@@ -57,7 +57,7 @@ class ContextMeshService:
         self.context_settings = context_settings or ContextSettingsService(repository)
 
     def get(self, session_id: str) -> ContextMeshResponse | None:
-        session = self.repository.get_session(session_id)
+        session = self.repository.get_session(session_id, include_messages=False)
         if session is None:
             return None
         context_row = self.repository.get_session_context(session_id)

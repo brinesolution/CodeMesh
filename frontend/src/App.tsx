@@ -25,6 +25,7 @@ function errorMessage(code: string | undefined, fallback: string): string {
 
 const STREAM_PHASE_LABELS: Record<string, string> = {
   model_loading: "Loading the specialist model…",
+  thinking: "Thinking it through…",
   generating: "Generating…",
   repairing: "Checking the answer and fixing it…",
 };
@@ -36,6 +37,18 @@ interface ActiveRequest {
   /** Answers taken off screen by Regenerate; put back if the new answer does not finish. */
   replaced: ChatMessage[];
   finished: boolean;
+  /** Text received since the last screen update. Tokens are shown in batches, not one by one. */
+  pendingText: string;
+  flushTimer: number | undefined;
+}
+
+const TOKEN_FLUSH_MS = 40;
+const CONTINUE_PROMPT = "Continue exactly where your last answer stopped. Do not repeat what you already wrote.";
+
+/** Merge fields into the answer currently being written. */
+function patchAnswer(messages: ChatMessage[], patch: (answer: ChatMessage) => Partial<ChatMessage>): ChatMessage[] {
+  const last = messages[messages.length - 1];
+  return last?.role === "assistant" ? [...messages.slice(0, -1), { ...last, ...patch(last) }] : messages;
 }
 
 /** Close a turn that did not complete: restore a replaced answer, keep partial text, or drop an empty bubble. */
@@ -342,11 +355,33 @@ export default function App() {
     }
   };
 
+  const flushTokens = (request: ActiveRequest) => {
+    window.clearTimeout(request.flushTimer);
+    request.flushTimer = undefined;
+    const text = request.pendingText;
+    request.pendingText = "";
+    if (text) setMessages((current) => patchAnswer(current, (answer) => ({ content: answer.content + text })));
+  };
+
+  /** The first token shows at once; the ones that follow within a few milliseconds share one update. */
+  const pushToken = (request: ActiveRequest, text: string) => {
+    request.pendingText += text;
+    if (request.flushTimer !== undefined) return;
+    flushTokens(request);
+    request.flushTimer = window.setTimeout(() => {
+      request.flushTimer = undefined;
+      if (request.pendingText && activeRequestRef.current === request) pushToken(request, "");
+    }, TOKEN_FLUSH_MS);
+  };
+
   const handleEvent = (request: ActiveRequest, event: StreamEvent) => {
     if (activeRequestRef.current !== request || request.sessionId !== activeSessionRef.current) return;
+    if (event.type === "token") { pushToken(request, String(event.data.text ?? "")); return; }
+    flushTokens(request);
     if (event.type === "route") {
       const data = event.data as unknown as RouteData;
       setRoute(data);
+      setMessages((current) => patchAnswer(current, () => ({ route_data: data })));
       // The backend starts a new conversation when this one was deleted elsewhere; follow it.
       if (data.session_id && data.session_id !== request.sessionId) {
         request.sessionId = data.session_id;
@@ -357,14 +392,18 @@ export default function App() {
     if (event.type === "status") setStreamPhase(STREAM_PHASE_LABELS[String(event.data.state ?? "")] ?? null);
     if (event.type === "replace") {
       const text = String(event.data.text ?? "");
-      setMessages((current) => { const next = [...current]; const last = next[next.length - 1]; if (last?.role === "assistant") next[next.length - 1] = { ...last, content: text }; return next; });
+      setMessages((current) => patchAnswer(current, () => ({ content: text })));
     }
-    if (event.type === "token") {
-      const text = String(event.data.text ?? "");
-      setMessages((current) => { const next = [...current]; const last = next[next.length - 1]; if (last?.role === "assistant") next[next.length - 1] = { ...last, content: last.content + text }; return next; });
+    if (event.type === "validation") {
+      const data = event.data as unknown as ValidationData;
+      setValidation(data);
+      setMessages((current) => patchAnswer(current, () => ({ validation_data: data, validation_status: data.status })));
     }
-    if (event.type === "validation") setValidation(event.data as unknown as ValidationData);
-    if (event.type === "metrics") setMetrics(event.data as unknown as MetricsData);
+    if (event.type === "metrics") {
+      const data = event.data as unknown as MetricsData;
+      setMetrics(data);
+      setMessages((current) => patchAnswer(current, () => ({ metrics_data: data, model: data.model, generation_latency_ms: data.generation_latency_ms })));
+    }
     if (event.type === "error") {
       const data = event.data as { code?: string; message?: string };
       request.finished = true;
@@ -372,7 +411,11 @@ export default function App() {
       setMessages((current) => closeUnfinishedTurn(current, request));
       setIsStreaming(false);
     }
-    if (event.type === "done") { request.finished = true; setMessages((current) => current.map((message, index) => index === current.length - 1 ? { ...message, transient: false } : message)); setContextMeshRefreshKey((current) => current + 1); }
+    if (event.type === "done") {
+      request.finished = true;
+      setMessages((current) => patchAnswer(current, (answer) => ({ transient: false, route: answer.route_data?.expert ?? answer.route })));
+      setContextMeshRefreshKey((current) => current + 1);
+    }
   };
 
   const sendMessage = async (text: string, selectedMode: Mode, regenerate = false) => {
@@ -387,6 +430,8 @@ export default function App() {
       controller: null,
       replaced: messages.slice(promptIndex + 1),
       finished: false,
+      pendingText: "",
+      flushTimer: undefined,
     };
     activeRequestRef.current = request;
     const answer: ChatMessage = { id: `a-${Date.now()}`, role: "assistant", content: "", transient: true };
@@ -406,6 +451,7 @@ export default function App() {
       if (activeRequestRef.current === request) await refreshSessions();
     } catch (caught) {
       if (activeRequestRef.current === request && (caught as Error).name !== "AbortError") {
+        flushTokens(request);
         setError(errorMessage(undefined, (caught as Error).message || "The local request failed."));
         setMessages((current) => closeUnfinishedTurn(current, request));
       }
@@ -420,16 +466,24 @@ export default function App() {
     abortRef.current = null;
     request?.controller?.abort();
     setIsStreaming(false);
-    if (request) setMessages((current) => closeUnfinishedTurn(current, request));
+    if (request) {
+      flushTokens(request);
+      setMessages((current) => closeUnfinishedTurn(current, request));
+    }
   };
   /** Answer the newest prompt of the conversation on screen again, with the currently selected mode. */
   const regenerate = () => { const prompt = latestUserMessage(messages); if (prompt) void sendMessage(prompt.content, mode, true); };
+  /** Pick a cut-off answer up again with the specialist that was writing it. */
+  const continueAnswer = () => {
+    const route = latestAssistantMessage(messages)?.route;
+    void sendMessage(CONTINUE_PROMPT, route === "conversation" || route === "stem" || route === "coding" ? route : mode);
+  };
   const promptCard = (prompt: string, promptMode: Mode) => { setMode(promptMode); void sendMessage(prompt, promptMode); };
 
   return <div className="app-shell">
     <Sidebar sessions={sessions} activeId={activeSessionId} open={sidebarOpen} ollamaOnline={online} onNew={newChat} onSelect={(id) => void selectSession(id)} onDelete={(id) => void deleteSession(id)} onClose={() => setSidebarOpen(false)} onTelemetry={() => setTelemetryOpen(true)} onContextMesh={() => setContextMeshOpen(true)} meshMemoryCount={contextMesh.data ? contextMesh.data.memory.facts.length + contextMesh.data.memory.decisions.length + contextMesh.data.memory.constraints.length + contextMesh.data.memory.preferences.length + contextMesh.data.memory.open_tasks.length + (contextMesh.data.memory.current_goal ? 1 : 0) : sessionContext ? sessionContext.memory.facts.length + sessionContext.memory.decisions.length + sessionContext.memory.constraints.length + sessionContext.memory.preferences.length + sessionContext.memory.open_tasks.length + (sessionContext.memory.current_goal ? 1 : 0) : undefined} meshRecentCount={contextMesh.data?.recent_context.count ?? (sessionContext ? sessionContext.recent_context_turns * 2 : undefined)} />
     {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
-    <div className="main-pane"><Header mode={mode} online={online} theme={theme} themePreference={themePreference} onToggleTheme={toggleTheme} onUseSystemTheme={useSystemTheme} onMenu={() => setSidebarOpen(true)} onTelemetry={() => setTelemetryOpen(true)} /><ChatView phase={streamPhase} sessionId={activeSessionId} routerModel={modelConfiguration?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} sessionLoading={sessionLoading} error={error} route={route} validation={validation} metrics={metrics} hasEarlierMessages={historyHasMore} loadingEarlier={loadingEarlier} onLoadEarlier={() => void loadEarlier()} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage(input, mode)} onStop={stop} onPrompt={promptCard} onRegenerate={regenerate} /></div>
+    <div className="main-pane"><Header mode={mode} online={online} theme={theme} themePreference={themePreference} onToggleTheme={toggleTheme} onUseSystemTheme={useSystemTheme} onMenu={() => setSidebarOpen(true)} onTelemetry={() => setTelemetryOpen(true)} /><ChatView phase={streamPhase} sessionId={activeSessionId} routerModel={modelConfiguration?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} sessionLoading={sessionLoading} error={error} hasEarlierMessages={historyHasMore} loadingEarlier={loadingEarlier} onLoadEarlier={() => void loadEarlier()} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage(input, mode)} onStop={stop} onPrompt={promptCard} onRegenerate={regenerate} onContinue={continueAnswer} /></div>
     <TelemetryDrawer open={telemetryOpen} system={system} route={route} metrics={metrics} modelConfiguration={modelConfiguration} modelError={modelError} modelsLoading={modelsLoading} savingModelRole={savingModelRole} resettingModels={resettingModels} onRefreshModels={() => void refreshModels()} onAssignModel={(role, model) => void assignModel(role, model)} onResetModels={() => void resetModels()} contextSettings={contextSettings} contextSettingsError={contextSettingsError} contextSettingsLoading={contextSettingsLoading} savingContextKey={savingContextKey} resettingContext={resettingContext} onRefreshContextSettings={() => void refreshContextSettings()} onToggleContextSetting={(key, value) => void toggleContextSetting(key, value)} onResetContextSettings={() => void resetContextSettings()} sessionId={activeSessionId} sessionContext={sessionContext} contextError={contextError} contextLoading={contextLoading} onRefreshContext={() => void refreshContext()} onClose={() => setTelemetryOpen(false)} />
     {contextMeshOpen && <Suspense fallback={null}><ContextMeshOverlay data={contextMesh.data} loading={contextMesh.loading} error={contextMesh.error} onClose={() => setContextMeshOpen(false)} onRetry={() => void contextMesh.refresh()} /></Suspense>}
   </div>;

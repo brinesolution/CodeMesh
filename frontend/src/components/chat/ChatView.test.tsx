@@ -28,6 +28,7 @@ describe("ChatView history pagination", () => {
       onStop: vi.fn(),
       onPrompt: vi.fn(),
       onRegenerate: vi.fn(),
+      onContinue: vi.fn(),
     };
     const { rerender } = render(<ChatView {...props} />);
     const scroller = document.querySelector<HTMLElement>(".chat-scroll")!;

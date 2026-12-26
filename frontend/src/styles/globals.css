@@ -395,3 +395,12 @@ button:disabled { cursor: not-allowed; }
 .unanswered { display: flex; align-items: center; gap: 10px; padding: 4px 0 18px 44px; color: var(--muted); font-size: 13px; }
 .composer-alert { padding-bottom: 8px; }
 .composer-alert .alert { margin: 0; }
+.answer-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; border: 1px solid var(--border-warning); border-radius: 10px; padding: 8px 11px; background: var(--bg-warning); color: var(--text-warning); font-size: 12.5px; line-height: 1.45; }
+.answer-notice svg { flex: 0 0 auto; }
+.answer-notice span { flex: 1 1 220px; }
+.typing-dots { display: inline-flex; gap: 5px; padding: 8px 0; }
+.typing-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: typing-dot 1.2s infinite ease-in-out; }
+.typing-dots i:nth-child(2) { animation-delay: .15s; }
+.typing-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes typing-dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .typing-dots i { animation: none; opacity: .7; } }

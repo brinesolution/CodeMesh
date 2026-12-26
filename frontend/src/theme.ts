@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 export type ThemePreference = "system" | "light" | "dark";
 export type EffectiveTheme = Exclude<ThemePreference, "system">;
 
@@ -30,4 +32,15 @@ export function initializeTheme(root: HTMLElement = document.documentElement): {
   const theme = preference === "system" ? systemTheme : preference;
   applyTheme(root, theme);
   return { preference, theme };
+}
+
+function subscribeToDocumentTheme(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
+}
+
+/** The palette currently on screen, for content that cannot be themed with CSS variables. */
+export function useDocumentTheme(): EffectiveTheme {
+  return useSyncExternalStore(subscribeToDocumentTheme, () => (document.documentElement.dataset.theme === "light" ? "light" : "dark"));
 }

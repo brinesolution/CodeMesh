@@ -22,6 +22,10 @@ export interface ChatMessage {
   generation_latency_ms?: number | null;
   validation_status?: string | null;
   transient?: boolean;
+  /** Live details of an answer written in this visit. Reloaded answers rebuild them from the fields above. */
+  route_data?: RouteData;
+  metrics_data?: MetricsData;
+  validation_data?: ValidationData;
 }
 
 export interface SessionDetail extends SessionSummary {
