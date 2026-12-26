@@ -1,9 +1,45 @@
+import { Brain, MessageSquare, ScrollText, Send, Split, type LucideIcon } from "lucide-react";
+
 import type { MeshTimelineEvent } from "../api/types";
 
-interface Props { events: MeshTimelineEvent[]; }
+interface Props { events: MeshTimelineEvent[]; onShowMessage: (messageId: number) => void; }
 
-export function ContextTimeline({ events }: Props) {
-  return <section className="mesh-timeline-view"><div className="mesh-view-heading"><div><span className="mesh-empty-kicker">Operational history</span><h3>Context timeline</h3><p>Durable messages, memory changes, routes, and context builds for this chat.</p></div><span className="mesh-count-pill">{events.length} events</span></div>{events.length ? <div className="mesh-timeline">{events.map((event) => <article className="mesh-timeline-event" key={event.id}><div className="mesh-timeline-marker" /><div className="mesh-timeline-copy"><div className="mesh-timeline-meta"><span>{event.type.replaceAll("_", " ")}</span><time>{formatDate(event.created_at)}</time></div><h4>{event.title}</h4><p>{event.detail}</p>{event.message_id && <small>Message #{event.message_id}</small>}</div></article>)}</div> : <div className="mesh-empty-inline">No timeline events yet. Start chatting to build the session history.</div>}</section>;
+function iconFor(type: string): LucideIcon {
+  if (type === "EXPERT_SELECTED") return Split;
+  if (type === "CONTEXT_BUILT") return Send;
+  if (type === "SUMMARY_UPDATED") return ScrollText;
+  return type.startsWith("MEMORY_") ? Brain : MessageSquare;
 }
 
-function formatDate(value: string): string { const date = new Date(value); return Number.isNaN(date.valueOf()) ? value : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); }
+/** Everything that happened in the chat, newest first and grouped by day. */
+export function ContextTimeline({ events, onShowMessage }: Props) {
+  if (events.length === 0) return <div className="mesh-empty"><h3>Nothing has happened yet</h3><p>Messages, notes and summaries appear here in the order they were made.</p></div>;
+  const days = new Map<string, MeshTimelineEvent[]>();
+  for (const event of [...events].reverse()) {
+    const day = new Date(event.created_at).toLocaleDateString([], { dateStyle: "long" });
+    days.set(day, [...(days.get(day) ?? []), event]);
+  }
+  return (
+    <div className="mesh-page">
+      {[...days].map(([day, entries]) => (
+        <section key={day}>
+          <h4>{day}</h4>
+          <ol className="mesh-timeline">
+            {entries.map((event) => {
+              const Icon = iconFor(event.type);
+              const messageId = event.message_id;
+              return (
+                <li key={event.id}>
+                  <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleTimeString([], { timeStyle: "medium" })}</time>
+                  <span className="mesh-timeline-icon"><Icon size={14} aria-hidden="true" /></span>
+                  <div><strong>{event.title}</strong><p>{event.detail}</p></div>
+                  {messageId != null && <button type="button" className="button quiet" onClick={() => onShowMessage(messageId)} aria-label={`Show message #${messageId} on the map`}>#{messageId}</button>}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))}
+    </div>
+  );
+}

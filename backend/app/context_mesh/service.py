@@ -8,7 +8,7 @@ from sqlalchemy import inspect
 from app.config import Settings
 from app.context.schemas import SessionContextState
 from app.context.settings import ContextSettingsService
-from app.experts.registry import get_expert
+from app.experts.registry import EXPERTS, get_expert
 from app.models.registry import ModelRegistry
 from app.persistence.repository import ChatRepository
 from app.persistence.tables import (
@@ -170,6 +170,7 @@ class ContextMeshService:
                 route=message.route,
                 model=message.model,
                 route_confidence=message.route_confidence,
+                route_latency_ms=message.route_latency_ms,
                 is_recent=message.id in recent_ids,
                 is_current_prompt=message.id == latest_user_id,
             )
@@ -331,7 +332,7 @@ class ContextMeshService:
                     MeshTimelineEvent(
                         id=f"message-{message.id}",
                         type="MESSAGE",
-                        title=f"Message #{message.id}",
+                        title=f"You wrote message #{message.id}",
                         detail=self._preview(message.content, 180),
                         created_at=message.created_at,
                         message_id=message.id,
@@ -343,11 +344,8 @@ class ContextMeshService:
                     MeshTimelineEvent(
                         id=f"route-{message.id}",
                         type="EXPERT_SELECTED",
-                        title=f"{message.route.title()} expert selected",
-                        detail=(
-                            f"{message.model or 'model unavailable'} generated "
-                            f"response #{message.id}."
-                        ),
+                        title=f"{self._expert_name(message.route)} answered",
+                        detail=f"{message.model or 'A model'} wrote message #{message.id}.",
                         created_at=message.created_at,
                         message_id=message.id,
                         node_id=f"expert-{message.route}",
@@ -361,26 +359,32 @@ class ContextMeshService:
                 MeshTimelineEvent(
                     id=f"memory-event-{event.id}",
                     type=f"MEMORY_{event.event_type.upper()}",
-                    title=f"{event.category.replace('_', ' ').title()} {event.event_type}",
+                    title=self._memory_event_title(event),
                     detail=detail,
                     created_at=event.created_at,
                     message_id=event.source_message_id,
                     node_id=f"memory-{event.memory_id}",
                 )
             )
+        # A context run is stored together with its answer, but the question was sent before it.
+        answered_at = {message.id: message.created_at for message in messages}
         for run in runs:
             events.append(
                 MeshTimelineEvent(
                     id=f"context-run-{run.id}",
                     type="CONTEXT_BUILT",
-                    title="Context package built",
+                    title=f"Question sent to the {self._expert_name(run.expert)}",
                     detail=(
-                        f"{run.expert.title()} Expert · "
-                        f"{len(self._json_list(run.recent_message_ids_json))} recent messages · "
-                        f"{len(self._json_list(run.memory_ids_json))} memory items"
-                        f"{' · summary included' if run.summary_included else ''}"
+                        "With "
+                        + self._count(
+                            len(self._json_list(run.recent_message_ids_json)), "recent message"
+                        )
+                        + (", the summary" if run.summary_included else "")
+                        + " and "
+                        + self._count(len(self._json_list(run.memory_ids_json)), "note")
+                        + "."
                     ),
-                    created_at=run.created_at,
+                    created_at=answered_at.get(run.response_message_id or -1, run.created_at),
                     message_id=run.current_message_id,
                     node_id=f"context-package-{run.id}",
                 )
@@ -394,7 +398,7 @@ class ContextMeshService:
                 MeshTimelineEvent(
                     id=f"summary-update-{summary_run.id}",
                     type="SUMMARY_UPDATED",
-                    title="Rolling summary updated",
+                    title="Summary updated",
                     detail=covered if latest else "Older messages were condensed.",
                     created_at=summary_run.completed_at or summary_run.queued_at,
                     message_id=state.summary_through_message_id if latest else None,
@@ -407,14 +411,17 @@ class ContextMeshService:
                 MeshTimelineEvent(
                     id="summary-current",
                     type="SUMMARY_UPDATED",
-                    title="Rolling summary available",
+                    title="Summary written",
                     detail=covered,
                     created_at=updated_at,
                     message_id=state.summary_through_message_id,
                     node_id="summary",
                 )
             )
-        return sorted(events, key=lambda item: (item.created_at, item.id))
+        # Within one moment, the question goes before the answer it led to.
+        return sorted(
+            events, key=lambda item: (item.created_at, item.type != "CONTEXT_BUILT", item.id)
+        )
 
     def _storage(
         self,
@@ -555,6 +562,30 @@ class ContextMeshService:
         text = " ".join(value.split())
         max_chars = limit or cls._PREVIEW_CHARS
         return text if len(text) <= max_chars else f"{text[: max_chars - 1].rstrip()}…"
+
+    @staticmethod
+    def _expert_name(route: str) -> str:
+        # A stored route is plain text; an unknown one must not take the whole view down.
+        expert = EXPERTS.get(route)
+        return expert.display_name if expert else route.title()
+
+    @staticmethod
+    def _count(number: int, noun: str) -> str:
+        return f"{number} {noun}{'' if number == 1 else 's'}"
+
+    @staticmethod
+    def _memory_event_title(event: MemoryEvent) -> str:
+        nouns = {
+            "facts": "Fact",
+            "decisions": "Decision",
+            "constraints": "Limit",
+            "preferences": "Preference",
+            "open_tasks": "Open task",
+            "topics": "Topic",
+        }
+        verbs = {"created": "added", "updated": "changed", "removed": "forgotten"}
+        noun = nouns.get(event.category, event.category.replace("_", " ").capitalize())
+        return f"{noun} {verbs.get(event.event_type, event.event_type)}"
 
     @staticmethod
     def _json_list(value: str) -> list[Any]:

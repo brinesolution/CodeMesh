@@ -1,6 +1,6 @@
-import type { ContextIntelligenceSettings, Mode } from "../../../api/types";
+import type { ContextIntelligenceSettings } from "../../../api/types";
 
-export type MeshView = "graph" | "context" | "timeline" | "storage";
+export type MeshView = "map" | "answer" | "timeline" | "storage";
 export type MeshMemoryStatus = "current" | "superseded";
 
 export interface MeshSession {
@@ -20,6 +20,7 @@ export interface MeshMessage {
   route: string | null;
   model: string | null;
   route_confidence: number | null;
+  route_latency_ms: number | null;
   is_recent: boolean;
   is_current_prompt: boolean;
 }
@@ -156,9 +157,4 @@ export interface ContextMeshData {
 
 export interface ContextSettingsResponse extends ContextIntelligenceSettings {
   effective: ContextIntelligenceSettings;
-}
-
-export interface ContextMeshEmptyState {
-  sessionId: string | null;
-  mode: Mode;
 }

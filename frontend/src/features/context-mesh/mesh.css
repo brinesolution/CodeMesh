@@ -1,0 +1,134 @@
+/* The Context Mesh. Loaded together with it; colours and shared controls come from styles/. */
+.mesh-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; background: var(--backdrop); }
+.mesh-overlay { display: flex; flex-direction: column; width: 100%; max-width: 1680px; height: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--shadow-l); }
+.mesh-overlay:focus { outline: 0; }
+.mesh-head { display: flex; align-items: center; gap: 4px; padding: 13px 14px 8px 22px; }
+.mesh-head > div { display: flex; flex: 1; align-items: baseline; gap: 12px; min-width: 0; }
+.mesh-head h2 { flex: 0 0 auto; margin: 0; font-size: 18px; font-weight: 650; }
+.mesh-head p { min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.mesh-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 20px; border-bottom: 1px solid var(--border); }
+.mesh-bar .tabs { border: 0; }
+.mesh-tools { display: flex; align-items: center; gap: 16px; padding: 4px 16px 6px; font-size: 13px; }
+.mesh-tools .chat-filter { width: 210px; }
+.mesh-tools .chat-filter svg { top: 8px; }
+.mesh-tools .field { padding-top: 4px; padding-bottom: 4px; }
+.mesh-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; cursor: pointer; }
+.mesh-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.mesh-check:has(:disabled) { opacity: .5; cursor: default; }
+.mesh-matches { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mesh-body { position: relative; display: flex; flex: 1; min-height: 0; background: var(--bg); }
+.mesh-stale { position: absolute; bottom: 14px; left: 50%; z-index: 5; transform: translateX(-50%); }
+.mesh-empty { max-width: 46ch; margin: auto; padding: 24px; text-align: center; }
+.mesh-empty h3 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
+.mesh-empty p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
+
+/* ---- Map ---- */
+.mesh-board { position: relative; flex: 1; min-width: 0; }
+.mesh-board .react-flow { --xy-background-color: var(--bg); --xy-background-pattern-color: var(--grid-dot); --xy-attribution-background-color: transparent; --xy-controls-button-background-color: var(--surface); --xy-controls-button-background-color-hover: var(--surface-2); --xy-controls-button-color: var(--text-2); --xy-controls-button-color-hover: var(--text); --xy-controls-button-border-color: var(--border); --xy-controls-box-shadow: var(--shadow-s); }
+.mesh-board .react-flow__attribution a { color: var(--muted); }
+.mesh-board .react-flow__controls { overflow: hidden; margin-bottom: 26px; border: 1px solid var(--border); border-radius: var(--radius-s); }
+.mesh-board .react-flow__node { cursor: default; }
+.mesh-board .react-flow__handle { min-width: 0; min-height: 0; width: 1px; height: 1px; border: 0; background: none; pointer-events: none; }
+.mesh-board .react-flow__edge-path { stroke: var(--border-strong); stroke-width: 1.5; }
+.mesh-board .react-flow__edge.dimmed .react-flow__edge-path { opacity: .35; }
+.mesh-board .react-flow__edge.active .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.25; }
+.mesh-board-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
+
+/* React Flow turns the pointer off for cards that cannot be moved, but their rows are buttons. */
+.mesh-card { pointer-events: auto; height: 100%; border-radius: var(--radius-m); background: var(--surface); box-shadow: 0 0 0 1px var(--border), var(--shadow-s); }
+.mesh-card header { display: flex; align-items: center; gap: 9px; padding: 0 14px 0 17px; color: var(--expert, var(--text-2)); }
+.mesh-card header svg { flex: 0 0 auto; }
+.mesh-card header h3 { margin: 0; color: var(--expert, var(--text)); font-size: 15px; font-weight: 650; white-space: nowrap; }
+.mesh-card header span { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12.5px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.mesh-card h4 { display: flex; align-items: flex-end; margin: 0; padding: 0 18px 3px; color: var(--muted); font: 600 12px/1.4 var(--font-ui); }
+.mesh-card-empty { margin: 0; padding: 0 18px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.mesh-row-slot { position: relative; padding: 0 6px; }
+.mesh-row { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; border: 0; border-radius: var(--radius-s); padding: 0 8px 0 12px; background: none; color: var(--text); font-size: 13px; line-height: 18px; text-align: left; transition: opacity .12s; }
+.mesh-row:hover { background: var(--surface-2); }
+.mesh-row > svg { flex: 0 0 auto; color: var(--expert, var(--muted)); }
+.mesh-row-text { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; }
+.mesh-row-text strong { display: block; font-weight: 650; }
+.mesh-row small { flex: 0 0 auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mesh-row.sent::before { position: absolute; top: 50%; left: -1px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); content: ""; }
+.mesh-row.message:not([data-expert]) .mesh-row-text { font-weight: 600; }
+.mesh-row.message[data-expert] .mesh-row-text { color: var(--text-2); }
+.mesh-row.replaced .mesh-row-text { color: var(--muted); text-decoration: line-through; }
+.mesh-row.gap { color: var(--accent); font-weight: 600; }
+.mesh-row.summary, .mesh-row.answer { align-items: center; color: var(--text-2); }
+.mesh-row.answer strong { color: var(--text); }
+.mesh-row.dimmed:not(.match) { opacity: .38; }
+.mesh-row.match { background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border); }
+.mesh-row[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mesh-row:focus-visible { outline-offset: -2px; }
+
+/* ---- Details beside a view ---- */
+.mesh-inspector { flex: 0 0 320px; min-height: 0; overflow-y: auto; border-left: 1px solid var(--border); padding: 16px 18px 24px; background: var(--surface); font-size: 13.5px; }
+.mesh-inspector h3 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; }
+.mesh-inspector > p { margin: 10px 0 0; color: var(--text-2); line-height: 1.55; }
+.mesh-inspector > .notice, .mesh-inspector > .note-form { margin-top: 12px; }
+.mesh-inspector-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.mesh-inspector > .mesh-inspector-text { max-height: 46vh; overflow-y: auto; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mesh-inspector-actions { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0 4px; }
+.mesh-sent-dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.mesh-record { display: grid; gap: 11px; margin: 14px 0 0; }
+.mesh-record dt { color: var(--muted); font-size: 12px; }
+.mesh-record dd { margin: 1px 0 0; font: 12.5px/1.5 var(--font-code); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- Last answer and timeline ---- */
+.mesh-page { flex: 1; min-width: 0; overflow-y: auto; padding: 24px max(24px, calc(50% - 390px)) 40px; }
+.mesh-page-head h3 { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--expert); font-size: 18px; font-weight: 650; }
+.mesh-page-head p { margin: 5px 0 0; color: var(--muted); font-size: 13.5px; }
+.mesh-page .expert-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-s); background: var(--expert-soft); }
+.mesh-page section { margin-top: 26px; }
+.mesh-page section:first-child { margin-top: 0; }
+.mesh-page h4 { margin: 0 0 8px; font-size: 14.5px; font-weight: 650; }
+.mesh-page p { margin: 0; }
+.mesh-page ul { margin: 0; padding-left: 1.3em; list-style: disc; }
+.mesh-page li { margin: 3px 0; }
+.mesh-page small { color: var(--muted); font-size: 12.5px; }
+.mesh-page .mesh-quote { width: fit-content; max-width: 100%; border-radius: var(--radius-m); padding: 9px 14px; background: var(--surface-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mesh-page .value-list { max-width: 420px; margin-top: 0; }
+.mesh-long-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-s); padding: 10px 13px; background: var(--surface); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mesh-said { margin-top: 10px; }
+.mesh-none { margin: 0; color: var(--muted); font-size: 13.5px; }
+.mesh-timeline { margin: 0; padding: 0; list-style: none; }
+.mesh-timeline li { display: grid; grid-template-columns: 78px 26px 1fr auto; align-items: start; gap: 10px; margin: 0; border-bottom: 1px solid var(--border); padding: 10px 0; font-size: 13.5px; }
+.mesh-timeline time { padding-top: 3px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mesh-timeline-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-3); color: var(--text-2); }
+.mesh-timeline strong { font-weight: 650; }
+.mesh-timeline p { margin-top: 1px; color: var(--text-2); overflow-wrap: anywhere; }
+.mesh-timeline .button { color: var(--accent); }
+
+/* ---- Storage ---- */
+.mesh-storage { display: flex; flex: 1; min-width: 0; }
+.mesh-storage-main { flex: 1; min-width: 0; overflow: auto; padding: 18px 22px 28px; }
+.mesh-storage-tables { display: flex; flex-wrap: wrap; gap: 6px; }
+.mesh-storage-tables .button { font-family: var(--font-code); font-size: 12.5px; }
+.mesh-storage-tables .button small { color: var(--muted); font-size: 12px; }
+.mesh-storage-tables .button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.mesh-storage .panel-note { margin: 12px 0 10px; }
+.mesh-storage table { width: 100%; border-collapse: collapse; font: 12.5px/1.45 var(--font-code); }
+.mesh-storage th, .mesh-storage td { max-width: 320px; overflow: hidden; border-bottom: 1px solid var(--border); padding: 7px 12px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.mesh-storage th { background: var(--surface-2); font-weight: 650; }
+.mesh-storage tr:last-child td { border-bottom: 0; }
+.mesh-storage tbody tr { cursor: pointer; }
+.mesh-storage tbody tr:hover { background: var(--surface-2); }
+.mesh-storage tbody tr.selected { background: var(--accent-soft); }
+.mesh-storage td button { border: 0; padding: 0; background: none; color: var(--accent); }
+
+@media (max-width: 1000px) {
+  .mesh-backdrop { padding: 0; }
+  .mesh-overlay { border: 0; border-radius: 0; }
+  .mesh-head { padding-left: 16px; }
+  .mesh-inspector { display: none; }
+  .mesh-inspector.open { position: absolute; inset: auto 0 0; z-index: 6; display: block; max-height: 62%; border-top: 1px solid var(--border-strong); border-left: 0; border-radius: var(--radius-l) var(--radius-l) 0 0; box-shadow: var(--shadow-l); }
+}
+@media (max-width: 760px) {
+  .mesh-head > div { flex-direction: column; gap: 0; }
+  .mesh-head p { max-width: 100%; }
+  .mesh-tools { flex-wrap: wrap; gap: 8px 14px; width: 100%; padding: 8px 14px; }
+  .mesh-tools .chat-filter { order: -1; width: 100%; }
+  .mesh-timeline li { grid-template-columns: 26px 1fr auto; }
+  .mesh-timeline time { grid-column: 2 / -1; padding: 0; }
+  .mesh-timeline-icon { grid-row: 1 / span 2; }
+}

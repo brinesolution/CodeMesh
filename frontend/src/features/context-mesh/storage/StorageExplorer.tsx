@@ -1,12 +1,43 @@
+import { X } from "lucide-react";
 import { useState } from "react";
 
-import type { MeshStorage, StorageRow } from "../api/types";
+import type { MeshStorage } from "../api/types";
 
-interface Props { storage: MeshStorage; }
+const show = (value: unknown): string => (value == null ? "" : typeof value === "string" ? value : JSON.stringify(value));
 
-export function StorageExplorer({ storage }: Props) {
-  const [selected, setSelected] = useState<{ table: string; row: StorageRow } | null>(null);
-  return <section className="mesh-storage-view"><div className="mesh-view-heading"><div><span className="mesh-empty-kicker">Read-only persistence</span><h3>SQLite session mapping</h3><p>{storage.database} · {storage.database_name} · only the selected session is shown.</p></div><span className="mesh-count-pill">{storage.tables.length} tables</span></div><div className="mesh-storage-grid"><div className="mesh-table-list">{storage.tables.map((table) => <section className="mesh-table-card" key={table.name}><div className="mesh-table-head"><div><span>{table.name}</span><small>{table.row_count} row{table.row_count === 1 ? "" : "s"}</small></div><span className="mesh-table-columns">{table.columns.length} columns</span></div><div className="mesh-table-rows">{table.rows.length ? table.rows.map((row) => <button type="button" className="mesh-storage-row" key={`${table.name}-${row.id}`} onClick={() => setSelected({ table: table.name, row })}><span>#{row.id}</span><strong>{rowLabel(table.name, row)}</strong></button>) : <p className="mesh-empty-inline">No current-session rows.</p>}</div></section>)}</div>{selected && <aside className="mesh-storage-inspector"><div className="mesh-inspector-head"><div><span>{selected.table}</span><h4>Record #{selected.row.id}</h4></div><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="Close storage record">×</button></div><dl>{Object.entries(selected.row.values).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd></div>)}</dl></aside>}</div></section>;
+/** The rows this chat has in the local database. Read only. */
+export function StorageExplorer({ storage }: { storage: MeshStorage }) {
+  const [tableName, setTableName] = useState("messages");
+  const [rowId, setRowId] = useState<string | null>(null);
+  const table = storage.tables.find((item) => item.name === tableName) ?? storage.tables[0];
+  if (!table) return <div className="mesh-empty"><h3>Nothing is stored yet</h3></div>;
+  const row = table.rows.find((item) => item.id === rowId);
+  // Every row belongs to this chat, so its id would only repeat.
+  const columns = Object.keys(table.rows[0]?.values ?? {}).filter((column) => column !== "session_id");
+  return (
+    <div className="mesh-storage">
+      <div className="mesh-storage-main">
+        <div className="mesh-storage-tables" role="group" aria-label={`Tables in ${storage.database_name}`}>
+          {storage.tables.map((item) => <button key={item.name} type="button" className="button" aria-pressed={item === table} onClick={() => { setTableName(item.name); setRowId(null); }}>{item.name}<small>{item.row_count}</small></button>)}
+        </div>
+        <p className="panel-note">This chat's rows in {storage.database_name}, read only.{table.truncated ? ` Showing ${table.rows.length} of ${table.row_count}.` : ""}</p>
+        {table.rows.length === 0 ? <p className="mesh-none">This chat has no rows here.</p> : (
+          <div className="table-scroll">
+            <table>
+              <thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
+              <tbody>{table.rows.map((item) => (
+                <tr key={item.id} className={item === row ? "selected" : ""} onClick={() => setRowId(item.id)}>
+                  {columns.map((column, index) => <td key={column}>{index === 0 ? <button type="button" onClick={() => setRowId(item.id)} aria-label={`Open row ${item.id}`}>{show(item.values[column])}</button> : show(item.values[column])}</td>)}
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {row && <aside className="mesh-inspector open" aria-label="Row details">
+        <div className="mesh-inspector-head"><h3>{table.name} #{row.id.slice(0, 8)}</h3><button type="button" className="icon-button small" onClick={() => setRowId(null)} aria-label="Close row"><X size={15} /></button></div>
+        <dl className="mesh-record">{Object.entries(row.values).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{show(value) || "empty"}</dd></div>)}</dl>
+      </aside>}
+    </div>
+  );
 }
-
-function rowLabel(table: string, row: StorageRow): string { const values = row.values; if (table === "messages") return `${String(values.role ?? "row")} · ${String(values.route ?? "unrouted")}`; if (table === "context_runs") return `${String(values.expert ?? "context")} · ${String(values.model ?? "model")}`; if (table === "session_context") return String(values.current_topic ?? "current context"); if (table === "memory_events") return `${String(values.event_type ?? "memory")} · ${String(values.category ?? "item")}`; return String(values.title ?? values.id ?? "record"); }

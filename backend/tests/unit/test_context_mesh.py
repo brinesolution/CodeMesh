@@ -324,3 +324,46 @@ def test_an_untouched_chat_has_no_summary_time(tmp_path) -> None:
     session = repository.create_session("auto")
 
     assert ContextMeshService(repository, settings).get(session.id).summary.updated_at is None
+
+
+def test_timeline_reads_in_the_order_things_happened(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'order.db'}")
+    repository = ChatRepository(settings)
+    session_id = repository.create_session("auto").id
+    question = repository.add_message(session_id, role="user", content="Write merge sort.")
+    answer = repository.add_message(
+        session_id, role="assistant", content="...", route="coding", model="qwen2.5-coder:3b"
+    )
+    # Stored after the answer, although it describes what was sent before it.
+    repository.add_context_run(
+        session_id,
+        current_message_id=question.id,
+        response_message_id=answer.id,
+        expert="coding",
+        model="qwen2.5-coder:3b",
+        router_model="qwen3:0.6b",
+        summary_included=False,
+        memory_ids=[],
+        recent_message_ids=[question.id],
+        approx_context_size=10,
+        context_analysis={},
+    )
+
+    timeline = ContextMeshService(repository, settings).get(session_id).timeline
+
+    assert [(event.title, event.detail) for event in timeline] == [
+        (f"You wrote message #{question.id}", "Write merge sort."),
+        ("Question sent to the Coding Expert", "With 1 recent message and 0 notes."),
+        ("Coding Expert answered", f"qwen2.5-coder:3b wrote message #{answer.id}."),
+    ]
+
+
+def test_an_unknown_expert_in_old_data_does_not_break_the_view(tmp_path) -> None:
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'legacy.db'}")
+    repository = ChatRepository(settings)
+    session_id = repository.create_session("auto").id
+    repository.add_message(session_id, role="assistant", content="Hi", route="legal", model="m")
+
+    timeline = ContextMeshService(repository, settings).get(session_id).timeline
+
+    assert timeline[0].title == "Legal answered"

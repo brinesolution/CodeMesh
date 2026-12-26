@@ -9,6 +9,12 @@ function isExpertRoute(route: string | null | undefined): route is RouteData["ex
   return route != null && expertRoutes.has(route);
 }
 
+/** An expert the user picked is stored with full confidence and no routing time, so a reloaded chat
+ * can tell it from the router's choice, whatever mode the chat started with. */
+export function wasPickedByUser(message: Pick<ChatMessage, "route_confidence" | "route_latency_ms">): boolean {
+  return message.route_latency_ms === 0 && message.route_confidence === 1;
+}
+
 export function latestAssistantMessage(messages: ChatMessage[]) {
   return [...messages].reverse().find((message) => message.role === "assistant");
 }
@@ -27,11 +33,7 @@ export function routeDataFromMessage(
   if (!message || message.role !== "assistant") return fallback;
   if (!isExpertRoute(message.route) || !message.model) return fallback;
 
-  // Manual routes are persisted with zero routing latency and full confidence.
-  // This lets mixed-mode sessions restore the correct trace without guessing from
-  // the session's original preferred mode.
-  const isPersistedManualRoute = message.route_latency_ms === 0 && message.route_confidence === 1;
-  const restoredMode: Mode = isPersistedManualRoute ? message.route : message.route_latency_ms != null ? "auto" : preferredMode;
+  const restoredMode: Mode = wasPickedByUser(message) ? message.route : message.route_latency_ms != null ? "auto" : preferredMode;
 
   return {
     mode: restoredMode,

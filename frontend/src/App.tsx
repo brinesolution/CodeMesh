@@ -350,7 +350,7 @@ export default function App() {
         <ChatView phase={streamPhase} status={runtime} onChooseModels={() => openTelemetry("models")} sessionId={activeSessionId} routerModel={models.data?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} sessionLoading={sessionLoading} error={error} hasEarlierMessages={historyHasMore} loadingEarlier={loadingEarlier} onLoadEarlier={() => void loadEarlier()} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage(input, mode)} onStop={stop} onPrompt={sendStarter} onRegenerate={regenerate} onContinue={continueAnswer} />
       </div>
       {telemetryOpen && <TelemetryDrawer initialTab={telemetryTab} sessionId={activeSessionId} lastAnswer={latestAssistantMessage(messages)} models={models} onAssignModel={(role: ModelRole, model) => changeModels(() => api.assignModel(role, model))} onResetModels={() => changeModels(api.resetModels)} onClose={() => setTelemetryOpen(false)} />}
-      {contextMeshOpen && <Suspense fallback={null}><ContextMeshOverlay data={contextMesh.data} loading={contextMesh.loading} error={contextMesh.error} onClose={() => setContextMeshOpen(false)} onRetry={() => void contextMesh.refresh()} /></Suspense>}
+      {contextMeshOpen && <Suspense fallback={null}><ContextMeshOverlay data={contextMesh.data} loading={contextMesh.loading} error={contextMesh.error} onClose={() => setContextMeshOpen(false)} onRefresh={contextMesh.refresh} /></Suspense>}
     </div>
   );
 }

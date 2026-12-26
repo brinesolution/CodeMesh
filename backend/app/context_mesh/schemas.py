@@ -23,6 +23,7 @@ class MeshMessage(BaseModel):
     route: str | None = None
     model: str | None = None
     route_confidence: float | None = None
+    route_latency_ms: float | None = None
     is_recent: bool = False
     is_current_prompt: bool = False
 
