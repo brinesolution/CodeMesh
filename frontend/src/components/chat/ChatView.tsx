@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, Braces, FlaskConical, MessageCircle, Sparkles } from "lucide-react";
+import { ArrowDown, Braces, FlaskConical, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
 
 import type { ChatMessage, MetricsData, Mode, RouteData, ValidationData } from "../../api/types";
 import { MessageBubble } from "./MessageBubble";
@@ -94,14 +94,18 @@ export function ChatView({ phase, sessionId, routerModel, messages, input, mode,
   };
 
   const showEmpty = messages.length === 0;
+  // A stopped or failed request (or a reload in the middle of one) leaves the prompt unanswered.
+  const unanswered = !isStreaming && !sessionLoading && lastMessage?.role === "user";
   return <>
     <div ref={scrollRef} className="chat-scroll" onScroll={updateScrollState}><main className="chat-content">
-      {error && <div className="alert" role="alert">{error}</div>}
       {hasEarlierMessages && <div className="history-pagination"><button type="button" className="tool-button" onClick={loadEarlier} disabled={loadingEarlier} aria-busy={loadingEarlier}>{loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}</button></div>}
-      {showEmpty ? <section className="empty-state"><div className="empty-kicker"><Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 6 }} />Local-first intelligence</div><h2>One workspace for <span>deeper work.</span></h2><p>CodeMesh routes each question to a focused local expert — keeping your work private while using the right model for the task.</p><div className="prompt-grid">{prompts.map(({ mode: promptMode, title, description, prompt, icon: Icon }) => <button type="button" key={promptMode} className="prompt-card" onClick={() => onPrompt(prompt, promptMode)}><span className="prompt-icon"><Icon size={16} /></span><h3>{title}</h3><p>{description}</p><span className="prompt-example">“{prompt}”</span></button>)}</div></section> : <div className="message-list">{messages.map((message, index) => { const messageRoute = message.role === "assistant" ? routeDataFromMessage(message, mode, route, undefined, routerModel) : undefined; const messageMetrics = message.role === "assistant" ? metricsDataFromMessage(message, metrics) : undefined; const messageValidation = message.role === "assistant" ? validationDataFromMessage(message, validation) : undefined; return <MessageBubble key={message.id} message={message} route={messageRoute} validation={messageValidation} modelSwitchLatency={messageMetrics?.model_switch_latency_ms} generationLatency={messageMetrics?.generation_latency_ms} onRegenerate={!isStreaming && message.role === "assistant" && index === messages.length - 1 ? onRegenerate : undefined} />; })}</div>}
+      {showEmpty ? <section className="empty-state"><div className="empty-kicker"><Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 6 }} />Local-first intelligence</div><h2>One workspace for <span>deeper work.</span></h2><p>CodeMesh routes each question to a focused local expert — keeping your work private while using the right model for the task.</p><div className="prompt-grid">{prompts.map(({ mode: promptMode, title, description, prompt, icon: Icon }) => <button type="button" key={promptMode} className="prompt-card" onClick={() => onPrompt(prompt, promptMode)}><span className="prompt-icon"><Icon size={16} /></span><h3>{title}</h3><p>{description}</p><span className="prompt-example">“{prompt}”</span></button>)}</div></section> : <div className="message-list">{messages.map((message, index) => { const messageRoute = message.role === "assistant" ? routeDataFromMessage(message, mode, route, undefined, routerModel) : undefined; const messageMetrics = message.role === "assistant" ? metricsDataFromMessage(message, metrics) : undefined; const messageValidation = message.role === "assistant" ? validationDataFromMessage(message, validation) : undefined; return <MessageBubble key={message.id} message={message} route={messageRoute} validation={messageValidation} modelSwitchLatency={messageMetrics?.model_switch_latency_ms} generationLatency={messageMetrics?.generation_latency_ms} onRegenerate={!isStreaming && message.role === "assistant" && index === messages.length - 1 ? onRegenerate : undefined} />; })}
+        {unanswered && <div className="unanswered"><span>This message has no answer yet.</span><button type="button" className="tool-button" onClick={onRegenerate}><RefreshCw size={13} />Try again</button></div>}
+      </div>}
     </main></div>
     <div className="composer-wrap">
       {showJumpToLatest && <div className="composer-tools chat-content"><button type="button" className="jump-latest" onClick={jumpToLatest}><ArrowDown size={14} />Jump to latest</button></div>}
+      {error && <div className="chat-content composer-alert"><div className="alert" role="alert">{error}</div></div>}
       <div className="chat-content composer-content">{sessionLoading && <p className="session-loading-status" role="status">Loading conversation…</p>}{isStreaming && phase && <p className="session-loading-status" role="status" aria-live="polite">{phase}</p>}<Composer value={input} mode={mode} isStreaming={isStreaming} disabled={sessionLoading} onChange={onInput} onModeChange={onModeChange} onSend={onSend} onStop={onStop} /></div>
     </div>
   </>;

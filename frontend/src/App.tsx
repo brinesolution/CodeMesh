@@ -8,8 +8,7 @@ import { ChatView } from "./components/chat/ChatView";
 import { TelemetryDrawer } from "./components/telemetry/TelemetryDrawer";
 const ContextMeshOverlay = lazy(() => import("./features/context-mesh/ContextMeshOverlay").then((module) => ({ default: module.ContextMeshOverlay })));
 import { useContextMesh } from "./features/context-mesh/hooks/useContextMesh";
-import { modeLabel } from "./lib/format";
-import { latestAssistantMessage, metricsDataFromMessage, routeDataFromMessage, validationDataFromMessage } from "./lib/routing";
+import { latestAssistantMessage, latestUserMessage, metricsDataFromMessage, routeDataFromMessage, validationDataFromMessage } from "./lib/routing";
 import { applyTheme, readSystemTheme, readThemePreference, THEME_STORAGE_KEY, type EffectiveTheme, type ThemePreference } from "./theme";
 
 function errorMessage(code: string | undefined, fallback: string): string {
@@ -29,6 +28,24 @@ const STREAM_PHASE_LABELS: Record<string, string> = {
   generating: "Generating…",
   repairing: "Checking the answer and fixing it…",
 };
+
+interface ActiveRequest {
+  id: number;
+  sessionId: string | null;
+  controller: AbortController | null;
+  /** Answers taken off screen by Regenerate; put back if the new answer does not finish. */
+  replaced: ChatMessage[];
+  finished: boolean;
+}
+
+/** Close a turn that did not complete: restore a replaced answer, keep partial text, or drop an empty bubble. */
+function closeUnfinishedTurn(messages: ChatMessage[], request: ActiveRequest): ChatMessage[] {
+  const last = messages[messages.length - 1];
+  if (last?.role !== "assistant" || !last.transient) return messages;
+  const kept = messages.slice(0, -1);
+  if (request.replaced.length > 0) return [...kept, ...request.replaced];
+  return last.content ? [...kept, { ...last, transient: false, validation_status: "interrupted" }] : kept;
+}
 
 export default function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(readThemePreference);
@@ -70,11 +87,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeSessionRef = useRef<string | null>(null);
-  const activeRequestRef = useRef<{ id: number; sessionId: string | null; controller: AbortController | null } | null>(null);
+  const activeRequestRef = useRef<ActiveRequest | null>(null);
   const requestSequenceRef = useRef(0);
   const sessionLoadSequenceRef = useRef(0);
   const historyRequestRef = useRef(0);
-  const lastPromptRef = useRef<{ text: string; mode: Mode } | null>(null);
   const contextMesh = useContextMesh(activeSessionId, contextMeshOpen, contextMeshRefreshKey);
 
   useEffect(() => {
@@ -326,9 +342,18 @@ export default function App() {
     }
   };
 
-  const handleEvent = (request: NonNullable<typeof activeRequestRef.current>, event: StreamEvent) => {
+  const handleEvent = (request: ActiveRequest, event: StreamEvent) => {
     if (activeRequestRef.current !== request || request.sessionId !== activeSessionRef.current) return;
-    if (event.type === "route") setRoute(event.data as unknown as RouteData);
+    if (event.type === "route") {
+      const data = event.data as unknown as RouteData;
+      setRoute(data);
+      // The backend starts a new conversation when this one was deleted elsewhere; follow it.
+      if (data.session_id && data.session_id !== request.sessionId) {
+        request.sessionId = data.session_id;
+        activeSessionRef.current = data.session_id;
+        setActiveSessionId(data.session_id);
+      }
+    }
     if (event.type === "status") setStreamPhase(STREAM_PHASE_LABELS[String(event.data.state ?? "")] ?? null);
     if (event.type === "replace") {
       const text = String(event.data.text ?? "");
@@ -340,17 +365,33 @@ export default function App() {
     }
     if (event.type === "validation") setValidation(event.data as unknown as ValidationData);
     if (event.type === "metrics") setMetrics(event.data as unknown as MetricsData);
-    if (event.type === "error") { const data = event.data as { code?: string; message?: string }; setError(errorMessage(data.code, data.message ?? "The local request failed.")); setIsStreaming(false); }
-    if (event.type === "done") { setMessages((current) => current.map((message, index) => index === current.length - 1 ? { ...message, transient: false } : message)); setContextMeshRefreshKey((current) => current + 1); }
+    if (event.type === "error") {
+      const data = event.data as { code?: string; message?: string };
+      request.finished = true;
+      setError(errorMessage(data.code, data.message ?? "The local request failed."));
+      setMessages((current) => closeUnfinishedTurn(current, request));
+      setIsStreaming(false);
+    }
+    if (event.type === "done") { request.finished = true; setMessages((current) => current.map((message, index) => index === current.length - 1 ? { ...message, transient: false } : message)); setContextMeshRefreshKey((current) => current + 1); }
   };
 
-  const sendMessage = async (text = input, selectedMode = mode, displayUser = true) => {
+  const sendMessage = async (text: string, selectedMode: Mode, regenerate = false) => {
     const trimmed = text.trim();
     if (!trimmed || isStreaming || sessionLoading) return;
-    setError(null); setInput(""); setRoute(undefined); setValidation(undefined); setMetrics(undefined); setIsStreaming(true); setStreamPhase("Routing your request…");
-    lastPromptRef.current = { text: trimmed, mode: selectedMode };
-    const request = { id: ++requestSequenceRef.current, sessionId: activeSessionRef.current, controller: null as AbortController | null };
+    setError(null); setRoute(undefined); setValidation(undefined); setMetrics(undefined); setIsStreaming(true); setStreamPhase("Routing your request…");
+    if (!regenerate) setInput("");
+    const promptIndex = regenerate ? messages.lastIndexOf(latestUserMessage(messages)!) : messages.length;
+    const request: ActiveRequest = {
+      id: ++requestSequenceRef.current,
+      sessionId: activeSessionRef.current,
+      controller: null,
+      replaced: messages.slice(promptIndex + 1),
+      finished: false,
+    };
     activeRequestRef.current = request;
+    const answer: ChatMessage = { id: `a-${Date.now()}`, role: "assistant", content: "", transient: true };
+    if (regenerate) setMessages([...messages.slice(0, promptIndex + 1), answer]);
+    else setMessages((current) => [...current, { id: `u-${Date.now()}`, role: "user", content: trimmed }, answer]);
     try {
       if (!request.sessionId) {
         const created = await api.createSession(selectedMode);
@@ -359,27 +400,36 @@ export default function App() {
         activeSessionRef.current = created.id;
         setActiveSessionId(created.id);
       }
-      const sessionId = request.sessionId!;
-      if (displayUser) setMessages((current) => [...current, { id: `u-${Date.now()}`, role: "user", content: trimmed }, { id: `a-${Date.now()}`, role: "assistant", content: "", transient: true }]);
-      else setMessages((current) => [...current.filter((message, index) => !(index === current.length - 1 && message.role === "assistant")), { id: `a-${Date.now()}`, role: "assistant", content: "", transient: true }]);
       const controller = new AbortController(); request.controller = controller; abortRef.current = controller;
-      await streamChat({ message: trimmed, mode: selectedMode, sessionId }, controller.signal, (event) => handleEvent(request, event));
+      await streamChat({ message: trimmed, mode: selectedMode, sessionId: request.sessionId ?? undefined, regenerate }, controller.signal, (event) => handleEvent(request, event));
+      if (activeRequestRef.current === request && !request.finished) throw new Error("The connection closed before the answer was finished.");
       if (activeRequestRef.current === request) await refreshSessions();
     } catch (caught) {
-      if (activeRequestRef.current === request && (caught as Error).name !== "AbortError") setError(errorMessage(undefined, (caught as Error).message || "The local request failed."));
+      if (activeRequestRef.current === request && (caught as Error).name !== "AbortError") {
+        setError(errorMessage(undefined, (caught as Error).message || "The local request failed."));
+        setMessages((current) => closeUnfinishedTurn(current, request));
+      }
     } finally {
       if (activeRequestRef.current === request) { activeRequestRef.current = null; abortRef.current = null; setIsStreaming(false); }
     }
   };
 
-  const stop = () => { const request = activeRequestRef.current; activeRequestRef.current = null; abortRef.current = null; request?.controller?.abort(); setIsStreaming(false); setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content || "Generation stopped.", transient: false } : message)); };
-  const regenerate = () => { const prompt = lastPromptRef.current; if (prompt) void sendMessage(prompt.text, prompt.mode, false); };
+  const stop = () => {
+    const request = activeRequestRef.current;
+    activeRequestRef.current = null;
+    abortRef.current = null;
+    request?.controller?.abort();
+    setIsStreaming(false);
+    if (request) setMessages((current) => closeUnfinishedTurn(current, request));
+  };
+  /** Answer the newest prompt of the conversation on screen again, with the currently selected mode. */
+  const regenerate = () => { const prompt = latestUserMessage(messages); if (prompt) void sendMessage(prompt.content, mode, true); };
   const promptCard = (prompt: string, promptMode: Mode) => { setMode(promptMode); void sendMessage(prompt, promptMode); };
 
   return <div className="app-shell">
     <Sidebar sessions={sessions} activeId={activeSessionId} open={sidebarOpen} ollamaOnline={online} onNew={newChat} onSelect={(id) => void selectSession(id)} onDelete={(id) => void deleteSession(id)} onClose={() => setSidebarOpen(false)} onTelemetry={() => setTelemetryOpen(true)} onContextMesh={() => setContextMeshOpen(true)} meshMemoryCount={contextMesh.data ? contextMesh.data.memory.facts.length + contextMesh.data.memory.decisions.length + contextMesh.data.memory.constraints.length + contextMesh.data.memory.preferences.length + contextMesh.data.memory.open_tasks.length + (contextMesh.data.memory.current_goal ? 1 : 0) : sessionContext ? sessionContext.memory.facts.length + sessionContext.memory.decisions.length + sessionContext.memory.constraints.length + sessionContext.memory.preferences.length + sessionContext.memory.open_tasks.length + (sessionContext.memory.current_goal ? 1 : 0) : undefined} meshRecentCount={contextMesh.data?.recent_context.count ?? (sessionContext ? sessionContext.recent_context_turns * 2 : undefined)} />
     {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
-    <div className="main-pane"><Header mode={mode} online={online} theme={theme} themePreference={themePreference} onToggleTheme={toggleTheme} onUseSystemTheme={useSystemTheme} onMenu={() => setSidebarOpen(true)} onTelemetry={() => setTelemetryOpen(true)} /><ChatView phase={streamPhase} sessionId={activeSessionId} routerModel={modelConfiguration?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} sessionLoading={sessionLoading} error={error} route={route} validation={validation} metrics={metrics} hasEarlierMessages={historyHasMore} loadingEarlier={loadingEarlier} onLoadEarlier={() => void loadEarlier()} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage()} onStop={stop} onPrompt={promptCard} onRegenerate={regenerate} /></div>
+    <div className="main-pane"><Header mode={mode} online={online} theme={theme} themePreference={themePreference} onToggleTheme={toggleTheme} onUseSystemTheme={useSystemTheme} onMenu={() => setSidebarOpen(true)} onTelemetry={() => setTelemetryOpen(true)} /><ChatView phase={streamPhase} sessionId={activeSessionId} routerModel={modelConfiguration?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} sessionLoading={sessionLoading} error={error} route={route} validation={validation} metrics={metrics} hasEarlierMessages={historyHasMore} loadingEarlier={loadingEarlier} onLoadEarlier={() => void loadEarlier()} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage(input, mode)} onStop={stop} onPrompt={promptCard} onRegenerate={regenerate} /></div>
     <TelemetryDrawer open={telemetryOpen} system={system} route={route} metrics={metrics} modelConfiguration={modelConfiguration} modelError={modelError} modelsLoading={modelsLoading} savingModelRole={savingModelRole} resettingModels={resettingModels} onRefreshModels={() => void refreshModels()} onAssignModel={(role, model) => void assignModel(role, model)} onResetModels={() => void resetModels()} contextSettings={contextSettings} contextSettingsError={contextSettingsError} contextSettingsLoading={contextSettingsLoading} savingContextKey={savingContextKey} resettingContext={resettingContext} onRefreshContextSettings={() => void refreshContextSettings()} onToggleContextSetting={(key, value) => void toggleContextSetting(key, value)} onResetContextSettings={() => void resetContextSettings()} sessionId={activeSessionId} sessionContext={sessionContext} contextError={contextError} contextLoading={contextLoading} onRefreshContext={() => void refreshContext()} onClose={() => setTelemetryOpen(false)} />
     {contextMeshOpen && <Suspense fallback={null}><ContextMeshOverlay data={contextMesh.data} loading={contextMesh.loading} error={contextMesh.error} onClose={() => setContextMeshOpen(false)} onRetry={() => void contextMesh.refresh()} /></Suspense>}
   </div>;

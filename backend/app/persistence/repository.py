@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.errors import SessionNotFound
 from app.persistence.database import build_engine, build_session_factory
 from app.persistence.tables import (
     ApplicationSetting,
@@ -106,26 +107,66 @@ class ChatRepository:
             db.commit()
             return True
 
-    def add_message(self, session_id: str, **fields) -> ChatMessage:
+    def add_message(
+        self, session_id: str, *, replaces: Sequence[int] = (), **fields
+    ) -> ChatMessage:
+        """Store a message, removing the ``replaces`` messages in the same transaction.
+
+        A regenerated answer replaces the old one only once the new one is safely stored.
+        """
         with self.session_factory() as db:
+            session = db.get(ChatSession, session_id)
+            if session is None:
+                # SQLite does not enforce the foreign key here, so without this check a chat
+                # deleted while it is answering would leave an unreachable message behind.
+                raise SessionNotFound("This conversation was deleted.")
             message = ChatMessage(session_id=session_id, **fields)
             db.add(message)
-            session = db.get(ChatSession, session_id)
-            if session:
-                session.updated_at = utcnow()
-                if fields.get("role") == "user" and session.title == "New chat":
-                    session.title = fields.get("content", "New chat").strip()[:72] or "New chat"
+            if replaces:
+                db.execute(
+                    delete(ChatMessage).where(
+                        ChatMessage.session_id == session_id, ChatMessage.id.in_(list(replaces))
+                    )
+                )
+            session.updated_at = utcnow()
+            if fields.get("role") == "user" and session.title == "New chat":
+                session.title = fields.get("content", "New chat").strip()[:72] or "New chat"
             db.commit()
             db.refresh(message)
             return message
 
-    def recent_messages(self, session_id: str, limit: int) -> list[ChatMessage]:
+    def last_turn(self, session_id: str) -> tuple[ChatMessage | None, list[ChatMessage]]:
+        """The newest user message and any answers stored after it (oldest first)."""
         with self.session_factory() as db:
-            query = (
+            user_message = db.scalar(
                 select(ChatMessage)
-                .where(ChatMessage.session_id == session_id)
+                .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
                 .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
-                .limit(limit)
+                .limit(1)
+            )
+            if user_message is None:
+                return None, []
+            answers = db.scalars(
+                select(ChatMessage)
+                .where(
+                    ChatMessage.session_id == session_id,
+                    ChatMessage.role == "assistant",
+                    ChatMessage.id > user_message.id,
+                )
+                .order_by(ChatMessage.id.asc())
+            )
+            return user_message, list(answers)
+
+    def recent_messages(
+        self, session_id: str, limit: int, *, before_id: int | None = None
+    ) -> list[ChatMessage]:
+        """The newest ``limit`` messages, oldest first, optionally only those before one id."""
+        with self.session_factory() as db:
+            query = select(ChatMessage).where(ChatMessage.session_id == session_id)
+            if before_id is not None:
+                query = query.where(ChatMessage.id < before_id)
+            query = query.order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(
+                limit
             )
             return list(reversed(list(db.scalars(query))))
 

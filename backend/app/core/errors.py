@@ -27,5 +27,9 @@ class PersistenceFailure(CodeMeshError):
 
 
 
+class SessionNotFound(CodeMeshError):
+    code = "SESSION_NOT_FOUND"
+
+
 class EmptyModelResponse(CodeMeshError):
     code = "EMPTY_RESPONSE"

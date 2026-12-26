@@ -58,7 +58,7 @@ export const api = {
 };
 
 export async function streamChat(
-  input: { message: string; mode: Mode; sessionId?: string },
+  input: { message: string; mode: Mode; sessionId?: string; regenerate?: boolean },
   signal: AbortSignal,
   onEvent: (event: StreamEvent) => void,
 ): Promise<void> {
@@ -66,7 +66,7 @@ export async function streamChat(
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: input.message, mode: input.mode, session_id: input.sessionId }),
+    body: JSON.stringify({ message: input.message, mode: input.mode, session_id: input.sessionId, regenerate: input.regenerate ?? false }),
   });
   if (!response.ok || !response.body) {
     throw new Error(response.ok ? "The local stream was empty." : `Chat request failed (${response.status})`);

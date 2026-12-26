@@ -104,6 +104,57 @@ describe("App stream ownership", () => {
     expect(streams[1]!.signal.aborted).toBe(false);
   });
 
+  const history = (id: string) => ({ ...detail(id), has_more: false, messages: [
+    { id: 1, role: "user", content: `prompt in ${id}` },
+    { id: 2, role: "assistant", content: `answer in ${id}`, route: "conversation", model: "m" },
+  ] });
+
+  it("regenerates the prompt of the chat on screen, not the last prompt sent elsewhere", async () => {
+    mocks.api.getSession.mockImplementation(async (id: string) => history(id));
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("main")).toHaveTextContent("answer in one"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "sent in chat one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(streams).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Second chat" }));
+    await waitFor(() => expect(screen.getByRole("main")).toHaveTextContent("answer in two"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Resend" }));
+
+    await waitFor(() => expect(streams).toHaveLength(2));
+    expect(mocks.streamChat.mock.lastCall![0]).toMatchObject({ message: "prompt in two", sessionId: "two", regenerate: true });
+    expect(screen.getByRole("main")).not.toHaveTextContent("answer in two");
+  });
+
+  it("regenerates after a page reload and puts the old answer back when the retry fails", async () => {
+    mocks.api.getSession.mockImplementation(async (id: string) => history(id));
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("main")).toHaveTextContent("answer in one"));
+    fireEvent.click(screen.getByRole("button", { name: "Resend" }));
+    await waitFor(() => expect(streams).toHaveLength(1));
+    act(() => streams[0]!.onEvent({ type: "token", data: { text: "half of a new" } }));
+    expect(screen.getByRole("main")).not.toHaveTextContent("answer in one");
+
+    act(() => streams[0]!.onEvent({ type: "error", data: { code: "GENERATION_TIMEOUT", message: "raw" } }));
+
+    expect(screen.getByRole("main")).toHaveTextContent("answer in one");
+    expect(screen.getByRole("main")).not.toHaveTextContent("half of a new");
+  });
+
+  it("reports an answer whose connection closed early instead of treating it as complete", async () => {
+    render(<App />);
+    await screen.findByRole("button", { name: "First chat" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "question" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(streams).toHaveLength(1));
+    act(() => streams[0]!.onEvent({ type: "token", data: { text: "partial text" } }));
+    await act(async () => streams[0]!.resolve());
+
+    expect(screen.getByRole("alert")).toHaveTextContent("closed before the answer was finished");
+    expect(screen.getByRole("main")).toHaveTextContent("partial text");
+    expect(screen.getByText("idle")).toBeInTheDocument();
+  });
+
   it("clears only the failed request and shows its error", async () => {
     mocks.streamChat.mockImplementationOnce(() => Promise.reject(new Error("network failed")));
     render(<App />);

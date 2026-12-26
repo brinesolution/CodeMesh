@@ -134,17 +134,25 @@ class ContextManager:
                 memory_used += len(item.text)
             remaining -= memory_used
 
-        recent_turns = self.context_turns if intelligence.recent_context_enabled else 0
-        recent_rows = self.repository.recent_messages(session_id, recent_turns * 2)
+        window = self.context_turns * 2 if intelligence.recent_context_enabled else 0
         current_ids: set[int] = set()
         if current_message_id is not None:
-            # Exact identity: exclude only the just-saved current prompt.
-            current_ids.add(current_message_id)
-            recent_rows = [m for m in recent_rows if m.id != current_message_id]
-        elif recent_rows and recent_rows[-1].role == "user":
-            if recent_rows[-1].content.strip() == current:
+            # Exact identity: everything before the current prompt. This also leaves out the old
+            # answer to that same prompt while it is being regenerated.
+            recent_rows = self.repository.recent_messages(
+                session_id, window, before_id=current_message_id
+            )
+        else:
+            # One extra row, because the newest one may be the current prompt itself.
+            recent_rows = self.repository.recent_messages(session_id, window + 1 if window else 0)
+            if (
+                recent_rows
+                and recent_rows[-1].role == "user"
+                and recent_rows[-1].content.strip() == current
+            ):
                 current_ids.add(recent_rows[-1].id)
                 recent_rows = recent_rows[:-1]
+            recent_rows = recent_rows[-window:] if window else []
 
         recall = self._recall(
             session_id,
@@ -152,6 +160,7 @@ class ContextManager:
             analysis,
             intelligence,
             exclude_ids={m.id for m in recent_rows} | current_ids,
+            before_id=current_message_id,
             cap=min(int(budget * RECALL_SHARE), remaining),
         )
         remaining -= recall.chars
@@ -209,6 +218,7 @@ class ContextManager:
         intelligence: ContextIntelligenceSettings,
         *,
         exclude_ids: set[int],
+        before_id: int | None,
         cap: int,
     ) -> _Recall:
         """Older messages (outside the recent window) that look relevant to the current prompt.
@@ -224,7 +234,9 @@ class ContextManager:
             return _Recall([], 0)
         candidates = [
             message
-            for message in self.repository.recent_messages(session_id, RECALL_SCAN_LIMIT)
+            for message in self.repository.recent_messages(
+                session_id, RECALL_SCAN_LIMIT, before_id=before_id
+            )
             if message.id not in exclude_ids and message.content.strip()
         ]
         if not candidates:

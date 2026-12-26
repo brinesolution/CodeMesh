@@ -13,6 +13,10 @@ export function latestAssistantMessage(messages: ChatMessage[]) {
   return [...messages].reverse().find((message) => message.role === "assistant");
 }
 
+export function latestUserMessage(messages: ChatMessage[]) {
+  return [...messages].reverse().find((message) => message.role === "user");
+}
+
 export function routeDataFromMessage(
   message: ChatMessage | undefined,
   preferredMode: Mode,

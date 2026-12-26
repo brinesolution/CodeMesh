@@ -16,6 +16,7 @@ from app.models.lifecycle import ModelLifecycle
 from app.models.registry import ModelRegistry
 from app.models.think_filter import ThinkFilter
 from app.persistence.repository import ChatRepository
+from app.persistence.tables import ChatMessage
 from app.routing.schema import ExpertRoute, RouteResult
 from app.routing.service import RouterService
 from app.telemetry.system import system_snapshot
@@ -65,7 +66,7 @@ class Orchestrator:
         self._maintenance_locks: dict[str, asyncio.Lock] = {}
 
     def ensure_session(self, session_id: str | None, mode: str) -> str:
-        if session_id and self.repository.get_session(session_id):
+        if session_id and self.repository.get_session(session_id, include_messages=False):
             return session_id
         return self.repository.create_session(preferred_mode=mode).id
 
@@ -141,17 +142,22 @@ class Orchestrator:
             )
         return self.context_memory.context_view(session_id) or {}
 
-    def _route(self, message: str, mode: str) -> RouteResult:
-        raise RuntimeError("Use async route selection")
-
     async def stream_chat(
-        self, *, message: str, mode: str, session_id: str | None
+        self, *, message: str, mode: str, session_id: str | None, regenerate: bool = False
     ) -> AsyncIterator[dict[str, object]]:
-        """Run one chat turn, guaranteeing a session never has two answers in flight."""
+        """Run one chat turn, guaranteeing a session never has two answers in flight.
+
+        ``regenerate`` answers the conversation's newest prompt again instead of storing the same
+        prompt twice; the old answer is replaced once the new one is complete.
+        """
         claimed: list[str] = []
         try:
             async for event in self._run_chat(
-                message=message, mode=mode, session_id=session_id, claimed=claimed
+                message=message,
+                mode=mode,
+                session_id=session_id,
+                regenerate=regenerate,
+                claimed=claimed,
             ):
                 yield event
         finally:
@@ -174,12 +180,15 @@ class Orchestrator:
         parts: list[str],
         route: RouteResult | None,
         model: str | None,
+        replaced_ids: list[int],
     ) -> None:
         """Keep what the user already saw when generation is stopped or fails mid-stream, so the
         stored conversation (and the next turn's context) matches the screen."""
         text = "".join(parts).strip()
         if not text or route is None:
             return
+        if replaced_ids:
+            return  # a regeneration that did not finish leaves the previous answer in place
         try:
             self.repository.add_message(
                 session_id,
@@ -194,8 +203,26 @@ class Orchestrator:
         except Exception:
             logger.warning("interrupted_answer_not_saved session_id=%s", session_id, exc_info=True)
 
+    def _begin_turn(
+        self, session_id: str, message: str, regenerate: bool
+    ) -> tuple[ChatMessage, list[int]]:
+        """The stored prompt for this turn plus the ids of any old answers it will replace."""
+        if regenerate:
+            stored, answers = self.repository.last_turn(session_id)
+            # Reuse the stored prompt only when it really is the one being asked about. If the
+            # first attempt failed before it was saved, this is simply a new prompt.
+            if stored is not None and stored.content.strip() == message.strip():
+                return stored, [answer.id for answer in answers]
+        return self.repository.add_message(session_id, role="user", content=message), []
+
     async def _run_chat(
-        self, *, message: str, mode: str, session_id: str | None, claimed: list[str]
+        self,
+        *,
+        message: str,
+        mode: str,
+        session_id: str | None,
+        regenerate: bool,
+        claimed: list[str],
     ) -> AsyncIterator[dict[str, object]]:
         if not message.strip():
             yield {
@@ -227,7 +254,7 @@ class Orchestrator:
         stored_context_settings = self.context_settings.get()
         effective_context_settings = self.context_settings.effective(stored_context_settings)
         await self._wait_for_prior_maintenance(session_id)
-        user_message = self.repository.add_message(session_id, role="user", content=message)
+        user_message, replaced_ids = self._begin_turn(session_id, message, regenerate)
         total_timer = Stopwatch()
         parts: list[str] = []
         streaming_route: RouteResult | None = None
@@ -368,6 +395,7 @@ class Orchestrator:
                 route_latency_ms=route.latency_ms,
                 generation_latency_ms=generation_latency,
                 validation_status=validation.status,
+                replaces=replaced_ids,
             )
             # The final answer is now stored: a later failure or disconnect (for example while
             # the closing events are sent) must not save the same text again as "interrupted".
@@ -455,15 +483,21 @@ class Orchestrator:
             # Preserve asyncio cancellation semantics (client disconnect / Stop) instead of
             # converting it into an application error that would be swallowed as a failure.
             logger.info("generation_cancelled session_id=%s", session_id)
-            self._save_interrupted_answer(session_id, parts, streaming_route, streaming_model)
+            self._save_interrupted_answer(
+                session_id, parts, streaming_route, streaming_model, replaced_ids
+            )
             raise
         except CodeMeshError as exc:
             logger.warning("request_failed code=%s", exc.code)
-            self._save_interrupted_answer(session_id, parts, streaming_route, streaming_model)
+            self._save_interrupted_answer(
+                session_id, parts, streaming_route, streaming_model, replaced_ids
+            )
             yield {"type": "error", "data": {"code": exc.code, "message": str(exc)}}
         except Exception:
             logger.exception("request_failed code=INTERNAL_ERROR")
-            self._save_interrupted_answer(session_id, parts, streaming_route, streaming_model)
+            self._save_interrupted_answer(
+                session_id, parts, streaming_route, streaming_model, replaced_ids
+            )
             yield {
                 "type": "error",
                 "data": {
@@ -478,7 +512,7 @@ class Orchestrator:
         message: str,
         *,
         context_settings: ContextIntelligenceSettings,
-        current_message_id: int | None = None,
+        current_message_id: int,
     ) -> tuple[ContextAnalysis, float, str, bool]:
         state = self.context_memory.get(session_id)
         router_model = self.models.get_model("router").model
@@ -495,26 +529,15 @@ class Orchestrator:
             return analysis, 0.0, router_model, False
         recent = []
         if context_settings.recent_context_enabled:
+            # Exact identity: stop before the current prompt, not at an earlier identical one.
             recent = [
                 {"role": item.role, "content": item.content}
                 for item in self.repository.recent_messages(
-                    session_id, min(self.settings.context_turns * 2, 6)
+                    session_id,
+                    min(self.settings.context_turns * 2, 6),
+                    before_id=current_message_id,
                 )
             ]
-        window = min(self.settings.context_turns * 2, 6)
-        if current_message_id is not None and context_settings.recent_context_enabled:
-            # Exact identity: drop the just-saved current prompt, not an earlier identical one.
-            recent = [
-                {"role": item.role, "content": item.content}
-                for item in self.repository.recent_messages(session_id, window + 1)
-                if item.id != current_message_id
-            ][-window:]
-        elif (
-            recent
-            and recent[-1]["role"] == "user"
-            and recent[-1]["content"].strip() == message.strip()
-        ):
-            recent = recent[:-1]
         return await self.context_intelligence.analyze(
             message,
             state,
@@ -741,11 +764,7 @@ class Orchestrator:
             context_settings.shared_context_enabled and context_settings.recent_context_enabled
         ):
             return None, None
-        rows = [
-            item
-            for item in self.repository.recent_messages(session_id, 5)
-            if item.id != current_message_id
-        ][-4:]
+        rows = self.repository.recent_messages(session_id, 4, before_id=current_message_id)
         if not rows:
             return None, None
         previous: ExpertRoute | None = None
@@ -818,9 +837,13 @@ class Orchestrator:
             return validate_stem_response(prompt, answer)
         return ValidationResult("none", "not_applicable", "No deterministic validator configured.")
 
-    async def chat(self, *, message: str, mode: str, session_id: str | None) -> dict[str, object]:
+    async def chat(
+        self, *, message: str, mode: str, session_id: str | None, regenerate: bool = False
+    ) -> dict[str, object]:
         final: dict[str, object] | None = None
-        async for event in self.stream_chat(message=message, mode=mode, session_id=session_id):
+        async for event in self.stream_chat(
+            message=message, mode=mode, session_id=session_id, regenerate=regenerate
+        ):
             if event["type"] == "done":
                 final = event["data"]  # type: ignore[assignment]
             if event["type"] == "error":
