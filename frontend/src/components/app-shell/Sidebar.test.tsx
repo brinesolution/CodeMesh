@@ -13,6 +13,14 @@ function renderSidebar(sessions = [session]) {
 }
 
 describe("Sidebar", () => {
+  it("does not make an offline backend look like an empty history", () => {
+    const view = (offline: boolean) => <Sidebar sessions={[]} activeId={null} open={false} offline={offline} onNew={vi.fn()} onSelect={vi.fn()} onDelete={vi.fn()} onClose={vi.fn()} />;
+    const { rerender } = render(view(true));
+    expect(screen.getByText("Chats cannot be loaded while the backend is offline.")).toBeInTheDocument();
+    rerender(view(false));
+    expect(screen.getByText("Your chats will appear here.")).toBeInTheDocument();
+  });
+
   it("asks before it deletes a chat", () => {
     const { onDelete, onSelect } = renderSidebar();
 

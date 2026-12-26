@@ -73,17 +73,6 @@ class ContextManager:
         self.settings = settings or Settings(context_turns=context_turns)
         self.memory_service = memory_service or ContextMemoryService(repository, self.settings)
 
-    def build_context(self, session_id: str, char_limit: int) -> list[dict[str, str]]:
-        messages = self.repository.recent_messages(session_id, self.context_turns * 2)
-        selected: list[dict[str, str]] = []
-        used = 0
-        for message in messages:
-            if used + len(message.content) > char_limit:
-                break
-            selected.append({"role": message.role, "content": message.content})
-            used += len(message.content)
-        return selected
-
     def build_specialist_context(
         self,
         session_id: str,

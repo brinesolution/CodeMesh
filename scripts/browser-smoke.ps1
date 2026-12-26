@@ -15,11 +15,11 @@ function Invoke-PlaywrightCli {
 try {
     Invoke-PlaywrightCli @("open", $Url) | Out-Null
     $initial = Invoke-PlaywrightCli @("snapshot")
-    if ($initial -notmatch "CodeMesh" -or $initial -notmatch "Routing mode") {
+    if ($initial -notmatch "CodeMesh" -or $initial -notmatch "Who answers") {
         throw "The initial CodeMesh shell did not render."
     }
 
-    Invoke-PlaywrightCli @("select", 'select[aria-label="Routing mode"]', "conversation") | Out-Null
+    Invoke-PlaywrightCli @("click", '[role="radiogroup"][aria-label="Who answers"] label:has-text("Conversation")') | Out-Null
     Invoke-PlaywrightCli @("fill", 'textarea[aria-label="Message"]', "Explain cloud computing in two sentences.") | Out-Null
     Invoke-PlaywrightCli @("click", 'button:has-text("Send")') | Out-Null
     Start-Sleep -Seconds 12

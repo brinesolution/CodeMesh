@@ -21,7 +21,8 @@ function Values({ rows }: { rows: Array<[label: string, value: string | null | u
 }
 
 export function OverviewPanel({ lastAnswer }: { lastAnswer?: ChatMessage }) {
-  const [system, setSystem] = useState<SystemSnapshot | null>(null);
+  /** undefined: not asked yet; null: the backend did not answer. */
+  const [system, setSystem] = useState<SystemSnapshot | null | undefined>(undefined);
   useEffect(() => {
     let current = true;
     const poll = () => { void api.system().catch(() => null).then((next) => { if (current) setSystem(next); }); };
@@ -56,7 +57,7 @@ export function OverviewPanel({ lastAnswer }: { lastAnswer?: ChatMessage }) {
         <Values rows={[
           ["Graphics card", system ? system.gpu_name ?? "Not found" : null],
           ["Model in memory", system ? modelDisplayLabel(system.active_model) ?? "None" : null],
-          ["Ollama", system == null ? "Checking…" : system.ollama_reachable ? "Running" : "Not running"],
+          ["Ollama", system === undefined ? "Checking…" : system === null ? "Unknown, the backend is offline" : system.ollama_reachable ? "Running" : "Not running"],
         ]} />
       </section>
     </>

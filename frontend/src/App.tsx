@@ -343,7 +343,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar sessions={sessions} activeId={activeSessionId} open={sidebarOpen} onNew={newChat} onSelect={(id) => void selectSession(id)} onDelete={(id) => void deleteSession(id)} onClose={() => setSidebarOpen(false)} />
+      <Sidebar sessions={sessions} activeId={activeSessionId} open={sidebarOpen} offline={backendDown} onNew={newChat} onSelect={(id) => void selectSession(id)} onDelete={(id) => void deleteSession(id)} onClose={() => setSidebarOpen(false)} />
       {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
       <div className="main-pane">
         <Header title={title} status={runtime} themePreference={themePreference} onThemeChange={setThemePreference} onMenu={() => setSidebarOpen(true)} onContextMesh={() => setContextMeshOpen(true)} onTelemetry={() => openTelemetry()} />

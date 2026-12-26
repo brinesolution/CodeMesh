@@ -12,26 +12,43 @@ import argparse
 import json
 import statistics
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from acceptance import (
-    Thresholds,
-    context_success,
-    evaluate_acceptance,
-    exit_code,
-    history_available,
-    ratio,
-)
-from semantic_checks import (
-    contains_all,
-    evaluate_code_answer,
-    evaluate_math_answer,
-    percentile,
-)
+try:
+    from .acceptance import (
+        Thresholds,
+        context_success,
+        evaluate_acceptance,
+        exit_code,
+        history_available,
+        ratio,
+    )
+    from .semantic_checks import (
+        contains_all,
+        evaluate_code_answer,
+        evaluate_math_answer,
+        percentile,
+    )
+except ImportError:  # started as a script
+    from acceptance import (
+        Thresholds,
+        context_success,
+        evaluate_acceptance,
+        exit_code,
+        history_available,
+        ratio,
+    )
+    from semantic_checks import (
+        contains_all,
+        evaluate_code_answer,
+        evaluate_math_answer,
+        percentile,
+    )
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_OUTPUT = ROOT / "reports" / "five_chat_postfix.json"
@@ -602,6 +619,47 @@ def route_matches(expected: str, actual: str | None) -> bool:
     return actual is not None and actual in expected.split("|")
 
 
+def read_answer(lines: Iterable[str]) -> dict[str, Any]:
+    """Collect one streamed reply, ending with the text a person would see on screen."""
+    answer = ""
+    route: dict[str, Any] = {}
+    metrics: dict[str, Any] = {}
+    errors: list[dict[str, Any]] = []
+    stream_completed = False
+    for line in lines:
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError as exc:  # a line cut short by a dropped connection
+            errors.append({"code": "BAD_STREAM_LINE", "message": str(exc)})
+            continue
+        event_type = event.get("type")
+        data = event.get("data") or {}
+        if event_type == "route":
+            route = data
+        elif event_type == "token":
+            answer += str(data.get("text", ""))
+        elif event_type == "replace":
+            # An automatic repair swaps the whole answer; the earlier text is no longer shown.
+            answer = str(data.get("text", ""))
+        elif event_type == "metrics":
+            metrics = data
+        elif event_type == "error":
+            errors.append(data)
+        elif event_type == "done":
+            stream_completed = True
+            route = route or data.get("route") or {}
+            metrics = metrics or data.get("metrics") or {}
+    return {
+        "assistant_output": answer.strip(),
+        "route": route,
+        "metrics": metrics,
+        "stream_completed": stream_completed,
+        "raw_errors": errors,
+    }
+
+
 def stream_turn(
     client: httpx.Client,
     session_id: str,
@@ -609,12 +667,10 @@ def stream_turn(
     *,
     timeout: float,
 ) -> dict[str, Any]:
+    sent = now()
     started = time.perf_counter()
-    answer_parts: list[str] = []
-    route: dict[str, Any] = {}
-    metrics: dict[str, Any] = {}
-    errors: list[dict[str, Any]] = []
-    stream_completed = False
+    received: list[str] = []
+    failure: dict[str, Any] | None = None
     try:
         with client.stream(
             "POST",
@@ -624,36 +680,18 @@ def stream_turn(
         ) as response:
             response.raise_for_status()
             for line in response.iter_lines():
-                if not line:
-                    continue
-                event = json.loads(line)
-                event_type = event.get("type")
-                data = event.get("data") or {}
-                if event_type == "route":
-                    route = data
-                elif event_type == "token":
-                    answer_parts.append(str(data.get("text", "")))
-                elif event_type == "metrics":
-                    metrics = data
-                elif event_type == "error":
-                    errors.append(data)
-                elif event_type == "done":
-                    stream_completed = True
-                    if not route:
-                        route = data.get("route") or {}
-                    if not metrics:
-                        metrics = data.get("metrics") or {}
+                received.append(line)
     except Exception as exc:
-        errors.append({"code": type(exc).__name__, "message": str(exc)})
+        failure = {"code": type(exc).__name__, "message": str(exc)}
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+    result = read_answer(received)
+    if failure:
+        result["raw_errors"].append(failure)
     return {
-        "timestamp_sent": now(),
+        "timestamp_sent": sent,
         "timestamp_completed": now(),
-        "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
-        "assistant_output": "".join(answer_parts).strip(),
-        "route": route,
-        "metrics": metrics,
-        "stream_completed": stream_completed,
-        "raw_errors": errors,
+        "elapsed_ms": elapsed_ms,
+        **result,
     }
 
 

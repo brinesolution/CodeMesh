@@ -29,7 +29,9 @@ describe("OverviewPanel", () => {
     api.system.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<OverviewPanel />);
     expect(screen.getByText(/Ask something/)).toBeInTheDocument();
-    expect(await screen.findByText("Checking…")).toBeInTheDocument();
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(await screen.findByText("Unknown, the backend is offline")).toBeInTheDocument();
+    expect(screen.queryByText("Checking…")).not.toBeInTheDocument();
     expect(screen.queryByText("Running")).not.toBeInTheDocument();
   });
 });

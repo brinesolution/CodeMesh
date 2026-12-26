@@ -37,7 +37,6 @@ class Settings(BaseSettings):
     memory_max_open_tasks: int = Field(default=16, ge=1, le=100)
     memory_max_topics: int = Field(default=16, ge=1, le=100)
     database_url: str = "sqlite:///./data/codemesh.db"
-    demo_mode: bool = False
     log_level: str = "INFO"
     max_prompt_chars: int = Field(default=12000, ge=1000, le=MAX_PROMPT_CHARS_CEILING)
     # Ollama silently truncates prompts that exceed num_ctx (dropping the *start*, i.e. the system

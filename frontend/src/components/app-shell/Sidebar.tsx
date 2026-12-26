@@ -8,6 +8,8 @@ interface Props {
   sessions: SessionSummary[];
   activeId: string | null;
   open: boolean;
+  /** The backend cannot be reached, so an empty list does not mean there are no chats. */
+  offline?: boolean;
   onNew: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
@@ -17,7 +19,7 @@ interface Props {
 /** A search box for three chats is clutter. */
 const FILTER_FROM = 8;
 
-export function Sidebar({ sessions, activeId, open, onNew, onSelect, onDelete, onClose }: Props) {
+export function Sidebar({ sessions, activeId, open, offline = false, onNew, onSelect, onDelete, onClose }: Props) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const query = sessions.length >= FILTER_FROM ? filter.trim().toLowerCase() : "";
@@ -36,7 +38,7 @@ export function Sidebar({ sessions, activeId, open, onNew, onSelect, onDelete, o
       </div>
 
       <nav className="sidebar-history" aria-label="Chats">
-        {groups.length === 0 && <p className="sidebar-empty">{query ? "No chat has that in its title." : "Your chats will appear here."}</p>}
+        {groups.length === 0 && <p className="sidebar-empty">{query ? "No chat has that in its title." : offline ? "Chats cannot be loaded while the backend is offline." : "Your chats will appear here."}</p>}
         {groups.map((group) => (
           <section key={group.label} className="session-group">
             <h2>{group.label}</h2>
