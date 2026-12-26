@@ -20,6 +20,18 @@ from app.persistence.tables import (
     utcnow,
 )
 
+TITLE_CHARS = 72
+
+
+def title_from(message: str) -> str:
+    """A chat's title from its first message: one line, shortened between words."""
+    text = " ".join(message.split())
+    if len(text) <= TITLE_CHARS:
+        return text or "New chat"
+    head = text[:TITLE_CHARS]
+    # A single long word (a link, a path) has no space to cut at.
+    return (head.rsplit(" ", 1)[0] if " " in head else head).rstrip(" .,;:-") + "…"
+
 
 class ChatRepository:
     def __init__(self, settings) -> None:
@@ -130,7 +142,7 @@ class ChatRepository:
                 )
             session.updated_at = utcnow()
             if fields.get("role") == "user" and session.title == "New chat":
-                session.title = fields.get("content", "New chat").strip()[:72] or "New chat"
+                session.title = title_from(fields.get("content", ""))
             db.commit()
             db.refresh(message)
             return message

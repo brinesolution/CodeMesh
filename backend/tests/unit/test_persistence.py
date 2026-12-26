@@ -1,7 +1,8 @@
+import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.config import Settings
-from app.persistence.repository import ChatRepository
+from app.persistence.repository import ChatRepository, title_from
 
 
 def test_sessions_and_messages_survive_repository_reopen(tmp_path) -> None:
@@ -105,3 +106,19 @@ def test_bounded_history_queries_load_only_what_they_need(tmp_path) -> None:
     assert len(repository.messages_after(session.id, None)) == 12
     # Most recent N user messages, oldest first; other sessions never leak in.
     assert repository.user_message_contents(session.id, limit=3) == ["u3", "u4", "u5"]
+
+
+@pytest.mark.parametrize(
+    ("message", "title"),
+    [
+        ("Write merge sort\n  in Java.", "Write merge sort in Java."),
+        ("   ", "New chat"),
+        (
+            "I'm building a habit tracker app called Streakly. My goal is to launch the beta.",
+            "I'm building a habit tracker app called Streakly. My goal is to launch…",
+        ),
+        ("x" * 100, "x" * 72 + "…"),
+    ],
+)
+def test_a_chat_title_is_one_line_and_not_cut_inside_a_word(message, title):
+    assert title_from(message) == title
