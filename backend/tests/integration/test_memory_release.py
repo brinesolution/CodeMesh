@@ -29,7 +29,7 @@ async def _released(app) -> None:
     await asyncio.wait_for(task, 5)
 
 
-async def test_low_ram_unloads_the_idle_specialist_after_the_memory_work(chat_app) -> None:
+async def test_low_ram_unloads_the_router_only_after_its_memory_work(chat_app) -> None:
     app = chat_app(min_free_ram_percent=12)
     log = _track(app, free=50.0)
     session_id = app.repository.create_session().id
@@ -38,12 +38,11 @@ async def test_low_ram_unloads_the_idle_specialist_after_the_memory_work(chat_ap
     assert not any(entry.startswith("unload") for entry in log)
 
     app.free = 3.0
-    await app.send("We decided to use PostgreSQL for the app.", session_id, mode="coding")
+    await app.send("We decided to use PostgreSQL for the app.", session_id)
     await _released(app)
 
-    assert log[-1] == f"unload {app.models.get_model('conversation').model}"
+    assert log[-2:] == ["router call", f"unload {app.models.get_model('router').model}"]
     assert log.count(log[-1]) == 1
-    assert "router call" in log
 
 
 async def test_nothing_is_unloaded_while_another_chat_is_answering(chat_app) -> None:

@@ -72,8 +72,10 @@ async def _after_answers(computer: Computer, minimum: float = 12.0) -> ModelLife
         min_free_ram_percent=minimum,
         free_ram=lambda: computer.free,
     )
+    free, computer.free = computer.free, 100.0
     for model in ("chat", "stem", "code"):
         await lifecycle.prepare_specialist(model)
+    computer.free = free
     return lifecycle
 
 
@@ -103,6 +105,19 @@ async def test_low_ram_unloads_only_as_much_as_needed_and_the_current_model_last
     lifecycle = await _after_answers(computer)
 
     assert await lifecycle.release_memory() == expected
+
+
+@pytest.mark.asyncio
+async def test_low_ram_makes_room_before_another_specialist_loads() -> None:
+    computer = Computer(40.0)
+    lifecycle = await _after_answers(computer)
+    computer.free = 3.0
+
+    await lifecycle.prepare_specialist("code")
+    assert computer.unloaded == ["chat", "stem"]  # idle ones only: not "code", not the router
+
+    await lifecycle.prepare_specialist("stem")
+    assert computer.unloaded == ["chat", "stem", "code"]
 
 
 @pytest.mark.asyncio

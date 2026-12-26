@@ -42,15 +42,13 @@ class ModelLifecycle:
     async def prepare_specialist(self, model: str) -> None:
         async with self._lock:
             previous, self._active_specialist = self._active_specialist, model
+            idle = self._used_specialists - self._protected_models() - {model}
             self._used_specialists.add(model)
-            if (
-                not self._unload_previous
-                or previous is None
-                or previous == model
-                or previous in self._protected_models()
-            ):
-                return
-            await self._unload(previous)
+            if not self._is_short():  # else make room before another model loads
+                idle &= {previous} if self._unload_previous else set()
+            for other in sorted(idle):
+                if await self._unload(other):
+                    self._used_specialists.discard(other)
 
     async def release_memory(self, busy: Callable[[], bool] = lambda: False) -> list[str]:
         """Unload idle models while the computer is short of RAM; returns what was unloaded.
