@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, Braces, FlaskConical, MessageCircle, Sparkles } from "lucide-react";
 
 import type { ChatMessage, MetricsData, Mode, RouteData, ValidationData } from "../../api/types";
@@ -7,16 +7,21 @@ import { Composer } from "../composer/Composer";
 import { metricsDataFromMessage, routeDataFromMessage, validationDataFromMessage } from "../../lib/routing";
 
 interface Props {
+  phase?: string | null;
   sessionId: string | null;
   routerModel: string | null;
   messages: ChatMessage[];
   input: string;
   mode: Mode;
   isStreaming: boolean;
+  sessionLoading: boolean;
   error: string | null;
   route?: RouteData;
   validation?: ValidationData;
   metrics?: MetricsData;
+  hasEarlierMessages: boolean;
+  loadingEarlier: boolean;
+  onLoadEarlier: () => void;
   onInput: (value: string) => void;
   onModeChange: (mode: Mode) => void;
   onSend: () => void;
@@ -31,10 +36,11 @@ const prompts: Array<{ mode: Mode; title: string; description: string; prompt: s
   { mode: "coding", title: "Coding", description: "Write, debug, and reason about software.", prompt: "Write merge sort in Java.", icon: Braces },
 ];
 
-export function ChatView({ sessionId, routerModel, messages, input, mode, isStreaming, error, route, validation, metrics, onInput, onModeChange, onSend, onStop, onPrompt, onRegenerate }: Props) {
+export function ChatView({ phase, sessionId, routerModel, messages, input, mode, isStreaming, sessionLoading, error, route, validation, metrics, hasEarlierMessages, loadingEarlier, onLoadEarlier, onInput, onModeChange, onSend, onStop, onPrompt, onRegenerate }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowRef = useRef(true);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const prependAnchorRef = useRef<{ height: number; top: number; count: number; firstMessageId: ChatMessage["id"] | undefined } | null>(null);
   const lastMessage = messages[messages.length - 1];
   const lastMessageKey = `${lastMessage?.id ?? ""}:${lastMessage?.content ?? ""}`;
 
@@ -71,15 +77,32 @@ export function ChatView({ sessionId, routerModel, messages, input, mode, isStre
     return () => window.cancelAnimationFrame(frame);
   }, [lastMessageKey, isStreaming, sessionId]);
 
+  useLayoutEffect(() => {
+    const anchor = prependAnchorRef.current;
+    const element = scrollRef.current;
+    if (!anchor || !element) return;
+    if (messages.length > anchor.count && messages[0]?.id !== anchor.firstMessageId) {
+      element.scrollTop = anchor.top + (element.scrollHeight - anchor.height);
+      prependAnchorRef.current = null;
+    } else if (!loadingEarlier && messages[0]?.id === anchor.firstMessageId) prependAnchorRef.current = null;
+  }, [loadingEarlier, messages]);
+
+  const loadEarlier = () => {
+    const element = scrollRef.current;
+    if (element) prependAnchorRef.current = { height: element.scrollHeight, top: element.scrollTop, count: messages.length, firstMessageId: messages[0]?.id };
+    onLoadEarlier();
+  };
+
   const showEmpty = messages.length === 0;
   return <>
     <div ref={scrollRef} className="chat-scroll" onScroll={updateScrollState}><main className="chat-content">
       {error && <div className="alert" role="alert">{error}</div>}
+      {hasEarlierMessages && <div className="history-pagination"><button type="button" className="tool-button" onClick={loadEarlier} disabled={loadingEarlier} aria-busy={loadingEarlier}>{loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}</button></div>}
       {showEmpty ? <section className="empty-state"><div className="empty-kicker"><Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 6 }} />Local-first intelligence</div><h2>One workspace for <span>deeper work.</span></h2><p>CodeMesh routes each question to a focused local expert — keeping your work private while using the right model for the task.</p><div className="prompt-grid">{prompts.map(({ mode: promptMode, title, description, prompt, icon: Icon }) => <button type="button" key={promptMode} className="prompt-card" onClick={() => onPrompt(prompt, promptMode)}><span className="prompt-icon"><Icon size={16} /></span><h3>{title}</h3><p>{description}</p><span className="prompt-example">“{prompt}”</span></button>)}</div></section> : <div className="message-list">{messages.map((message, index) => { const messageRoute = message.role === "assistant" ? routeDataFromMessage(message, mode, route, undefined, routerModel) : undefined; const messageMetrics = message.role === "assistant" ? metricsDataFromMessage(message, metrics) : undefined; const messageValidation = message.role === "assistant" ? validationDataFromMessage(message, validation) : undefined; return <MessageBubble key={message.id} message={message} route={messageRoute} validation={messageValidation} modelSwitchLatency={messageMetrics?.model_switch_latency_ms} generationLatency={messageMetrics?.generation_latency_ms} onRegenerate={!isStreaming && message.role === "assistant" && index === messages.length - 1 ? onRegenerate : undefined} />; })}</div>}
     </main></div>
     <div className="composer-wrap">
       {showJumpToLatest && <div className="composer-tools chat-content"><button type="button" className="jump-latest" onClick={jumpToLatest}><ArrowDown size={14} />Jump to latest</button></div>}
-      <div className="chat-content composer-content"><Composer value={input} mode={mode} isStreaming={isStreaming} onChange={onInput} onModeChange={onModeChange} onSend={onSend} onStop={onStop} /></div>
+      <div className="chat-content composer-content">{sessionLoading && <p className="session-loading-status" role="status">Loading conversation…</p>}{isStreaming && phase && <p className="session-loading-status" role="status" aria-live="polite">{phase}</p>}<Composer value={input} mode={mode} isStreaming={isStreaming} disabled={sessionLoading} onChange={onInput} onModeChange={onModeChange} onSend={onSend} onStop={onStop} /></div>
     </div>
   </>;
 }

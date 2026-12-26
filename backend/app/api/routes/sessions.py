@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Request
+from datetime import datetime
+
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.persistence.schemas import SessionCreate, SessionDetail, SessionSummary
 
@@ -6,8 +8,9 @@ router = APIRouter(tags=["sessions"])
 
 
 @router.get("/sessions", response_model=list[SessionSummary])
-def list_sessions(request: Request):
-    return request.app.state.repository.list_sessions()
+def list_sessions(request: Request, limit: int = Query(default=200, ge=1, le=500)):
+    """Most recently updated sessions first, bounded so very long-lived databases stay fast."""
+    return request.app.state.repository.list_sessions(limit=limit)
 
 
 @router.post("/sessions", response_model=SessionSummary)
@@ -16,11 +19,41 @@ def create_session(payload: SessionCreate, request: Request):
 
 
 @router.get("/sessions/{session_id}", response_model=SessionDetail)
-def get_session(session_id: str, request: Request):
-    session = request.app.state.repository.get_session(session_id)
+def get_session(
+    session_id: str,
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=200),
+    before_created_at: datetime | None = None,
+    before_id: int | None = Query(default=None, ge=1),
+):
+    if (before_created_at is None) != (before_id is None):
+        raise HTTPException(
+            status_code=422,
+            detail="before_created_at and before_id must be provided together",
+        )
+    repository = request.app.state.repository
+    session = repository.get_session(session_id, include_messages=False)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    return session
+    messages, has_more = repository.session_message_page(
+        session_id,
+        limit=limit,
+        before_created_at=before_created_at,
+        before_id=before_id,
+    )
+    return {
+        "id": session.id,
+        "title": session.title,
+        "created_at": session.created_at,
+        "updated_at": session.updated_at,
+        "preferred_mode": session.preferred_mode,
+        "messages": messages,
+        "has_more": has_more,
+        "next_before_created_at": (
+            messages[0].created_at if has_more and messages else None
+        ),
+        "next_before_id": messages[0].id if has_more and messages else None,
+    }
 
 
 @router.get("/sessions/{session_id}/context")

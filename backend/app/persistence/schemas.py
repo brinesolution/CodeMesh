@@ -35,3 +35,6 @@ class SessionSummary(BaseModel):
 
 class SessionDetail(SessionSummary):
     messages: list[MessageView]
+    has_more: bool
+    next_before_created_at: datetime | None
+    next_before_id: int | None

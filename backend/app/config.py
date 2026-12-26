@@ -3,6 +3,9 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Hard upper bound for prompt size; `Settings.max_prompt_chars` may be set anywhere up to this.
+MAX_PROMPT_CHARS_CEILING = 50000
+
 
 class Settings(BaseSettings):
     """Typed runtime configuration shared by API and services."""
@@ -15,8 +18,6 @@ class Settings(BaseSettings):
     )
 
     environment: str = "development"
-    api_host: str = "127.0.0.1"
-    api_port: int = 8000
     ollama_url: str = "http://127.0.0.1:11434"
     router_model: str = "qwen3:0.6b"
     chat_model: str = "smollm2:1.7b"
@@ -34,7 +35,20 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/codemesh.db"
     demo_mode: bool = False
     log_level: str = "INFO"
-    max_prompt_chars: int = Field(default=12000, ge=1000, le=50000)
+    max_prompt_chars: int = Field(default=12000, ge=1000, le=MAX_PROMPT_CHARS_CEILING)
+    # Ollama silently truncates prompts that exceed num_ctx (dropping the *start*, i.e. the system
+    # prompt and memory), so the specialist window must cover the assembled context plus the reply.
+    specialist_num_ctx: int = Field(default=8192, ge=2048, le=65536)
+    structured_num_ctx: int = Field(default=4096, ge=2048, le=32768)
+    # Hard cap on generated tokens so a looping small model cannot run until the request timeout.
+    max_new_tokens: int = Field(default=4096, ge=256, le=32768)
+    # One bounded retry that asks the specialist to fix deterministic validation failures.
+    auto_repair_enabled: bool = True
+    # Seconds of silence (cold model load, long routing) before the stream emits a heartbeat.
+    stream_heartbeat_seconds: float = Field(default=8.0, ge=1, le=60)
+    # How long a new request for a busy session waits for the previous one to wind down
+    # (for example a Stop immediately followed by Resend) before reporting SESSION_BUSY.
+    session_busy_wait_seconds: float = Field(default=3.0, ge=0, le=30)
     max_context_chars: int = Field(default=32000, ge=4000, le=100000)
     ollama_timeout_seconds: float = Field(default=120.0, gt=1, le=900)
     context_analysis_timeout_seconds: float = Field(default=10.0, gt=1, le=60)

@@ -15,4 +15,6 @@ Review date: 2026-09-21. Scope: tracked CodeMesh source, configuration, Git hist
 1. **Low — local API has no authentication.** This is intentional for the offline desktop workflow and the launch scripts bind services to `127.0.0.1`. Do not expose the API beyond the local machine without adding authentication, host validation, TLS, request limits, and a deployment-specific CORS policy.
 2. **Informational — response security headers are not defined in this repository.** The Vite development server is local-only. A future public/static deployment should provide CSP, clickjacking protection, `nosniff`, referrer, and permissions headers at the serving edge.
 
+Update 2026-11-22: `stop.ps1` now verifies a recorded process's start time before enumerating or stopping it, so a reused PID cannot cause an unrelated process tree to be terminated (covered by `scripts/selftest.ps1`). The review above otherwise reflects the 2026-09-21 tree; the new session-history and theme features add no network surface beyond a bounded, read-only history query.
+
 No critical or high-severity application finding remains for the local v1 scope. This review does not authorize or implement cloud deployment.

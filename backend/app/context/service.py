@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from app.config import Settings
 from app.context.extraction import extract_durable_memory, historical_project_changes
+from app.context.relevance import references_overview, references_pending_work, score_documents
 from app.context.schemas import (
     ContextAnalysis,
     MemoryChange,
@@ -105,7 +106,9 @@ class ContextMemoryService:
             return state
 
         deterministic = extract_durable_memory(
-            source_text or "", current_topic=state.current_topic
+            source_text or "",
+            current_topic=state.current_topic,
+            known_topics=state.memory.topics,
         )
         if deterministic.memory_worthy:
             update = MemoryUpdate(
@@ -123,7 +126,9 @@ class ContextMemoryService:
             if event is not None:
                 events.append(event)
         goal = deterministic.current_goal
-        if not goal and update.current_goal and self._has_explicit_goal_signal(source_text):
+        if goal and not deterministic.goal_explicit and memory.current_goal:
+            goal = None  # a weak "implement ..." signal must not replace an explicit goal
+        elif not goal and update.current_goal and self._has_explicit_goal_signal(source_text):
             goal = update.current_goal
         if goal and goal.strip():
             memory.current_goal = goal.strip()[:400]
@@ -159,11 +164,7 @@ class ContextMemoryService:
     ) -> SessionContextState:
         state = self.get(session_id)
         summary = update.summary.strip()[: self.settings.summary_max_chars]
-        history = historical_project_changes(
-            message.content
-            for message in self.repository.all_messages(session_id)
-            if message.role == "user"
-        )
+        history = historical_project_changes(self.repository.user_message_contents(session_id))
         if history:
             base_summary = summary.split("\nHISTORICAL PROJECT CHANGES:", 1)[0].rstrip()
             history_section = "\nHISTORICAL PROJECT CHANGES:\n" + "\n".join(
@@ -183,19 +184,11 @@ class ContextMemoryService:
         return self._save(session_id, updated)
 
     def summary_batch(self, session_id: str) -> SummaryBatch | None:
-        messages = self.repository.all_messages(session_id)
-        if (
-            sum(message.role == "user" for message in messages)
-            < self.settings.summary_trigger_turns
-        ):
+        if self.repository.count_user_messages(session_id) < self.settings.summary_trigger_turns:
             return None
         state = self.get(session_id)
-        unsummarized = [
-            message
-            for message in messages
-            if state.summary_through_message_id is None
-            or message.id > state.summary_through_message_id
-        ]
+        # Only the not-yet-summarized tail is loaded, so the cost per turn stays flat.
+        unsummarized = self.repository.messages_after(session_id, state.summary_through_message_id)
         recent_message_count = self.settings.context_turns * 2
         if len(unsummarized) <= recent_message_count:
             return None
@@ -204,27 +197,85 @@ class ContextMemoryService:
             return None
         return SummaryBatch(candidates, candidates[-1].id)
 
+    _CATEGORY_WEIGHT = {
+        "constraints": 1.5,
+        "decisions": 1.2,
+        "open_tasks": 1.0,
+        "preferences": 1.0,
+        "facts": 0.8,
+    }
+    _MANY_ITEMS = 12
+
     def memory_items_for_context(
         self,
         state: SessionContextState,
         analysis: ContextAnalysis,
         *,
         include_all: bool = False,
+        query: str | None = None,
     ) -> list:
-        items = [
-            item
-            for category in ("facts", "decisions", "constraints", "preferences", "open_tasks")
+        """Memory items for the specialist prompt, best first.
+
+        Router-selected ids are authoritative when present. Otherwise every item is a candidate
+        and is ranked by lexical relevance to ``query``, topic match, category priority
+        (constraints and decisions outrank loose facts), and recency; with many items only the
+        relevant or high-priority ones are kept. The caller packs the ranked list into its budget.
+        """
+        entries = [
+            (category, item)
+            for category in self._CATEGORY_WEIGHT
             for item in getattr(state.memory, category)
         ]
-        if analysis.relevant_memory_ids:
-            wanted = set(analysis.relevant_memory_ids)
-            return [item for item in items if item.id in wanted]
-        if analysis.topic:
-            topic = analysis.topic.lower()
-            topical = [item for item in items if item.topic and item.topic.lower() in topic]
-            if topical:
-                return topical
-        return items if include_all or analysis.requires_history else []
+        router_picks = set(analysis.relevant_memory_ids)
+        if not router_picks and not (include_all or analysis.requires_history):
+            return []
+        if not entries:
+            return []
+        # Router picks are a strong hint, not a filter: a small router often returns a single id
+        # even for "summarize the final specification", which would starve the answer.
+        broad = references_overview(query or "")
+
+        lexical = score_documents(
+            query or "",
+            [f"{item.text} {item.key or ''} {item.topic or ''}" for _, item in entries],
+        )
+        topic = (analysis.topic or state.current_topic or "").strip().lower()
+        pending_work = references_pending_work(query or "")
+        recency_order = {
+            id(item): rank
+            for rank, (_, item) in enumerate(sorted(entries, key=lambda e: e[1].updated_at))
+        }
+        scored: list[tuple[float, bool, object]] = []
+        for (category, item), text_score in zip(entries, lexical, strict=True):
+            item_topic = (item.topic or "").lower()
+            topic_match = bool(
+                topic and item_topic and (item_topic in topic or topic in item_topic)
+            )
+            recency = recency_order[id(item)] / max(1, len(entries) - 1)
+            score = (
+                text_score
+                + self._CATEGORY_WEIGHT[category]
+                + (0.6 if topic_match else 0.0)
+                + 0.4 * recency
+            )
+            if category == "open_tasks" and pending_work:
+                score += 1.5  # "what remains / what's next" is about exactly these items
+            # Pending work is never noise: it is by definition what is still to be done.
+            picked = item.id in router_picks
+            if picked:
+                score += 5.0
+            important = (
+                picked
+                or text_score > 0
+                or topic_match
+                or category in ("constraints", "decisions", "open_tasks")
+            )
+            scored.append((score, important, item))
+        scored.sort(key=lambda entry: -entry[0])
+        if len(scored) > self._MANY_ITEMS and not broad:
+            kept = [entry for entry in scored if entry[1]]
+            scored = kept or scored[: self._MANY_ITEMS]
+        return [item for _, _, item in scored]
 
     def context_view(self, session_id: str) -> dict[str, object] | None:
         if self.repository.get_session(session_id) is None:
@@ -320,7 +371,7 @@ class ContextMemoryService:
             "updated_at": datetime.now(UTC).isoformat(),
             "topic": change.topic,
         }
-        if target_index is not None:
+        if target_index is not None and old_item is not None:
             items[target_index] = type(items[target_index]).model_validate(item)
             if self._normalize(old_item.text) == normalized:
                 return None

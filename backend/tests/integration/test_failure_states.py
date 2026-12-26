@@ -13,7 +13,7 @@ class MissingModelGateway:
     async def generate(self, *, model, messages, structured=False):
         raise AssertionError("manual mode must not call the router")
 
-    async def stream(self, *, model, messages):
+    async def stream(self, *, model, messages, **_options):
         raise ModelNotInstalled("The requested Ollama model is not installed.")
         yield StreamChunk(done=True)
 

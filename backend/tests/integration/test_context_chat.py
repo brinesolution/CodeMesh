@@ -34,7 +34,7 @@ class ContextChatGateway:
             payload = '{"summary":"A concise answer preference was established."}'
         return GenerationResult(payload, model)
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         self.stream_messages.append(messages)
         yield StreamChunk(text="Answer.")
         yield StreamChunk(done=True)
@@ -69,7 +69,7 @@ class ReferenceContextGateway(ContextChatGateway):
             return GenerationResult('{"changes":[],"memory_worthy":false}', model)
         return GenerationResult('{"summary":""}', model)
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         self.stream_messages.append(messages)
         yield StreamChunk(text=self.responses.pop(0))
         yield StreamChunk(done=True)

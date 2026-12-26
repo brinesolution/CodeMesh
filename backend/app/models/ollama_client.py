@@ -5,13 +5,21 @@ import httpx
 
 from app.config import Settings
 from app.core.errors import GenerationTimeout, ModelNotInstalled, OllamaUnavailable
-from app.models.gateway import GenerationResult, ModelGateway, ModelInfo, RuntimeHealth, StreamChunk
+from app.models.gateway import (
+    GenerationOptions,
+    GenerationResult,
+    ModelGateway,
+    ModelInfo,
+    RuntimeHealth,
+    StreamChunk,
+)
 
 
 class OllamaClient(ModelGateway):
     def __init__(self, settings: Settings) -> None:
         self.base_url = settings.ollama_url.rstrip("/")
         self.timeout = httpx.Timeout(settings.ollama_timeout_seconds, connect=5.0)
+        self.settings = settings
 
     async def _request_error(self, error: httpx.HTTPStatusError) -> Exception:
         body = error.response.text.lower()
@@ -51,8 +59,17 @@ class OllamaClient(ModelGateway):
             "model": model,
             "messages": messages,
             "stream": False,
-            "keep_alive": "10m" if model.startswith("qwen3:0.6b") else "5m",
-            "options": {"temperature": 0.15 if structured else 0.55},
+            # Structured calls are the router/context-intelligence calls: keep that model warm
+            # longer. (Keyed on the call type, not a hard-coded model name, because the router
+            # model is runtime-configurable.)
+            "keep_alive": "10m" if structured else "5m",
+            "options": {
+                "temperature": 0.15 if structured else 0.55,
+                "num_ctx": self.settings.structured_num_ctx
+                if structured
+                else self.settings.specialist_num_ctx,
+                "num_predict": 1024 if structured else self.settings.max_new_tokens,
+            },
         }
         if structured:
             body["format"] = "json"
@@ -78,14 +95,23 @@ class OllamaClient(ModelGateway):
             raise OllamaUnavailable("Local Ollama is not reachable.") from exc
 
     async def stream(
-        self, *, model: str, messages: list[dict[str, str]]
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        options: GenerationOptions | None = None,
     ) -> AsyncIterator[StreamChunk]:
+        requested = options or GenerationOptions()
         body = {
             "model": model,
             "messages": messages,
             "stream": True,
             "keep_alive": "5m",
-            "options": {"temperature": 0.55},
+            "options": {
+                "temperature": requested.temperature if requested.temperature is not None else 0.55,
+                "num_ctx": requested.num_ctx or self.settings.specialist_num_ctx,
+                "num_predict": requested.num_predict or self.settings.max_new_tokens,
+            },
         }
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout) as client:

@@ -25,3 +25,7 @@ class GenerationCancelled(CodeMeshError):
 class PersistenceFailure(CodeMeshError):
     code = "PERSISTENCE_FAILURE"
 
+
+
+class EmptyModelResponse(CodeMeshError):
+    code = "EMPTY_RESPONSE"

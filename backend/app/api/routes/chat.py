@@ -5,11 +5,16 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.api.streaming import with_heartbeat
+from app.config import MAX_PROMPT_CHARS_CEILING
+
 router = APIRouter(tags=["chat"])
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=12000)
+    # Settings.max_prompt_chars (operator-configurable) is enforced by the orchestrator and
+    # reported as INPUT_TOO_LONG; this ceiling only bounds the payload size.
+    message: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS_CEILING)
     mode: str = Field(default="auto", pattern="^(auto|conversation|stem|coding)$")
     session_id: str | None = None
 
@@ -24,9 +29,11 @@ async def chat(payload: ChatRequest, request: Request) -> dict[str, object]:
 @router.post("/chat/stream")
 async def chat_stream(payload: ChatRequest, request: Request) -> StreamingResponse:
     async def events() -> AsyncIterator[str]:
-        async for event in request.app.state.orchestrator.stream_chat(
+        source = request.app.state.orchestrator.stream_chat(
             message=payload.message, mode=payload.mode, session_id=payload.session_id
-        ):
+        )
+        heartbeat = request.app.state.settings.stream_heartbeat_seconds
+        async for event in with_heartbeat(source, heartbeat):
             yield json.dumps(event, separators=(",", ":")) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson")

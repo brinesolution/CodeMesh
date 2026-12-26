@@ -25,7 +25,7 @@ class RebuildGateway:
             payload = '{"summary":"Recovered project context from the persisted conversation."}'
         return GenerationResult(payload, model)
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         yield StreamChunk(done=True)
 
     async def health(self):

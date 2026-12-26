@@ -21,6 +21,15 @@ class GenerationResult:
 
 
 @dataclass(frozen=True)
+class GenerationOptions:
+    """Per-request sampling/runtime options; None means "use the gateway default"."""
+
+    temperature: float | None = None
+    num_ctx: int | None = None
+    num_predict: int | None = None
+
+
+@dataclass(frozen=True)
 class StreamChunk:
     text: str = ""
     done: bool = False
@@ -42,7 +51,11 @@ class ModelGateway(Protocol):
     ) -> GenerationResult: ...
 
     def stream(
-        self, *, model: str, messages: list[dict[str, str]]
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        options: GenerationOptions | None = None,
     ) -> AsyncIterator[StreamChunk]: ...
 
     async def list_models(self) -> list[ModelInfo]: ...

@@ -10,5 +10,6 @@ CONVERSATION_EXPERT = ExpertDefinition(
         "Use markdown when useful."
     ),
     context_char_limit=16000,
+    temperature=0.6,
 )
 

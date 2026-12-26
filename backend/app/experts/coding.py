@@ -11,5 +11,6 @@ CODING_EXPERT = ExpertDefinition(
     ),
     context_char_limit=24000,
     validator="code",
+    temperature=0.2,
 )
 

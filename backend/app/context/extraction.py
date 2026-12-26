@@ -1,8 +1,14 @@
 """Small deterministic memory safety net for weak structured Router output."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
+from app.context.domain_rules import (
+    PROJECTILE_LABEL,
+    PROJECTILE_TOPIC,
+    projectile_changes,
+    projectile_pack_active,
+)
 from app.context.schemas import MemoryChange, MemoryUpdate
 
 _GRAVITY_BEFORE_VALUE = re.compile(
@@ -77,14 +83,52 @@ _NON_VALUE_WORDS = {
 }
 
 
+_PROJECT_KINDS = (
+    "calculator", "app", "application", "tool", "library", "script", "program", "api", "service",
+    "website", "site", "game", "bot", "simulator", "tracker", "dashboard", "platform", "system",
+    "plugin", "extension", "tutor", "planner", "converter", "generator",
+)
+_TOPIC_PATTERN = re.compile(
+    r"\b(?:building|build|implementing|implement|creating|create|developing|develop|writing|"
+    r"write|making|make|designing|design)\s+(?:an?|the|my|our)\s+"
+    r"(?P<name>[a-z][a-z0-9]*(?:[ -][a-z0-9]+){0,3}?)\s+"
+    rf"(?P<kind>{'|'.join(_PROJECT_KINDS)})\b",
+    re.IGNORECASE,
+)
+
+
+def infer_project_topic(message: str) -> str | None:
+    """Name the project a user says they are building, e.g. "a weather app" -> "Weather App"."""
+    match = _TOPIC_PATTERN.search(message)
+    if not match:
+        return None
+    words = re.split(r"[ -]+", f"{match.group('name')} {match.group('kind')}")
+    return " ".join(word.capitalize() for word in words if word)
+
+
+def project_label(topic: str | None) -> str:
+    """Goal-sentence wording for a topic: "Projectile Motion Calculator" -> "projectile-motion
+    calculator"; an unknown topic falls back to "current project"."""
+    if not topic or not topic.strip():
+        return "current project"
+    words = topic.lower().split()
+    if len(words) > 1 and words[-1] in _PROJECT_KINDS:
+        return f"{'-'.join(words[:-1])} {words[-1]}"
+    return f"{'-'.join(words)} project"
+
+
 def extract_durable_memory(
-    message: str, *, current_topic: str | None = None
+    message: str,
+    *,
+    current_topic: str | None = None,
+    known_topics: Sequence[str] = (),
 ) -> MemoryUpdate:
     """Extract only high-confidence, user-stated project state.
 
     The Router remains the primary extractor. This narrow fallback keeps durable
     state usable when the required small Router returns a valid but empty JSON
-    object. It intentionally ignores generic coding/conversation requests.
+    object. It intentionally ignores generic coding/conversation requests. Domain-specific
+    rules live in optional packs (``domain_rules``) that only run for a matching topic.
     """
 
     lowered = message.lower()
@@ -93,48 +137,18 @@ def extract_durable_memory(
 
     changes.extend(_project_state_changes(message))
 
-    project_topic = _is_projectile_calculator(lowered) or (
-        current_topic is not None and "projectile" in current_topic.lower()
-    )
-    if project_topic:
-        changes.append(
-            MemoryChange(
-                category="topics",
-                text="Projectile Motion Calculator",
-                action="add",
+    introduced_topic = infer_project_topic(message)
+    topic = introduced_topic or current_topic
+    if introduced_topic:
+        changes.append(MemoryChange(category="topics", text=introduced_topic, action="add"))
+
+    pack_active = projectile_pack_active(lowered, topic, known_topics)
+    if pack_active:
+        if not introduced_topic and not (topic and "projectile" in topic.lower()):
+            changes.append(
+                MemoryChange(category="topics", text=PROJECTILE_TOPIC, action="add")
             )
-        )
-    gravity = _gravity_value(lowered)
-    if gravity:
-        changes.append(
-            MemoryChange(
-                category="facts",
-                id="projectile-gravity",
-                key="physics.gravity",
-                text=f"Gravity = {gravity} m/s².",
-                topic="Projectile Motion Calculator",
-            )
-        )
-    if "initial velocity" in lowered and "launch angle" in lowered:
-        changes.append(
-            MemoryChange(
-                category="facts",
-                id="projectile-inputs",
-                key="physics.projectile_inputs",
-                text="Inputs: initial velocity and launch angle.",
-                topic="Projectile Motion Calculator",
-            )
-        )
-    if all(term in lowered for term in ("maximum height", "horizontal range", "flight time")):
-        changes.append(
-            MemoryChange(
-                category="facts",
-                id="projectile-outputs",
-                key="physics.projectile_outputs",
-                text="Outputs: maximum height, horizontal range, and total flight time.",
-                topic="Projectile Motion Calculator",
-            )
-        )
+        changes.extend(projectile_changes(lowered, gravity=_gravity_value(lowered), topic=topic))
 
     language = _implementation_language(lowered)
     if language:
@@ -144,7 +158,7 @@ def extract_durable_memory(
                 id="implementation-language",
                 key="project.language",
                 text=f"Use {language} as the implementation language.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
     if "use functions" in lowered or ("functions" in lowered and "implement" in lowered):
@@ -154,33 +168,10 @@ def extract_durable_memory(
                 id="implementation-functions",
                 key="project.implementation_functions",
                 text="Use functions to organize the implementation.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
 
-    if re.search(r"velocity\s+(?:is|must be)\s+positive", lowered):
-        changes.append(
-            MemoryChange(
-                category="constraints",
-                id="velocity-positive",
-                key="physics.velocity_positive",
-                text="Initial velocity must be positive.",
-                topic="Projectile Motion Calculator",
-            )
-        )
-    if re.search(
-        r"angle\s+(?:is|must be)\s+(?:between|in the range of)\s+0\s*(?:and|to|-)\s*90",
-        lowered,
-    ) or re.search(r"angle[^.\n]{0,80}\b0\s*(?:to|-)\s*90\b", lowered):
-        changes.append(
-            MemoryChange(
-                category="constraints",
-                id="angle-range",
-                key="physics.angle_range",
-                text="Launch angle must be between 0 and 90 degrees.",
-                topic="Projectile Motion Calculator",
-            )
-        )
     if re.search(r"(?:two|2)\s+decimal(?:\s+places|s)", lowered):
         changes.append(
             MemoryChange(
@@ -188,7 +179,7 @@ def extract_durable_memory(
                 id="two-decimals",
                 key="formatting.decimal_places",
                 text="Format results to two decimal places.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
     if "offline" in lowered and (
@@ -200,7 +191,7 @@ def extract_durable_memory(
                 id="offline",
                 key="project.offline",
                 text="The application must work fully offline.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
     if re.search(r"(?:no|without|must\s+not\s+use)\s+(?:any\s+)?(?:external\s+)?apis?", lowered):
@@ -210,7 +201,7 @@ def extract_durable_memory(
                 id="no-external-apis",
                 key="project.external_apis",
                 text="Do not use external APIs.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
     if (
@@ -228,7 +219,7 @@ def extract_durable_memory(
                 id="no-third-party-math",
                 key="project.third_party_math",
                 text="Do not use third-party math libraries.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
     if "first-year engineering student" in lowered or "first-year programming student" in lowered:
@@ -238,59 +229,32 @@ def extract_durable_memory(
                 id="first-year-readable",
                 key="project.readability",
                 text="Keep the final code understandable to a first-year engineering student.",
-                topic="Projectile Motion Calculator",
+                topic=topic,
             )
         )
 
+    # Goal sentences name the *project*, so prefer the stable name (announced in this message, or
+    # the first remembered project topic) over the router's per-turn topic, which wobbles
+    # ("unit tests for projectile motion", "language and gravity changes").
+    project_topic = introduced_topic or (known_topics[0] if known_topics else None) or topic
+    label = project_label(project_topic)
+    if pack_active:
+        label = PROJECTILE_LABEL  # the domain pack knows what its project is called
+    goal_explicit = True
     if "current goal" in lowered and "unit test" in lowered:
-        project_name = "projectile-motion calculator" if project_topic else "current project"
-        current_goal = f"Add unit tests for the {project_name}."
+        current_goal = f"Add unit tests for the {label}."
     elif "unit tests" in lowered and ("need tests" in lowered or "add unit tests" in lowered):
-        project_name = "projectile-motion calculator" if project_topic else "current project"
-        current_goal = f"Add unit tests for the {project_name}."
-    elif "implement" in lowered and (project_topic or "everything we discussed" in lowered):
-        project_name = "projectile-motion calculator" if project_topic else "current project"
-        current_goal = f"Implement the {project_name}."
-
-    test_text = lowered.replace("°", " degrees").replace("-", " ")
-    if "unit test" in test_text and ("tests for" in test_text or "test " in test_text):
-        for task_id, text in (
-            ("zero-degree", "Test a 0-degree input."),
-            ("45-degree", "Test a 45-degree input."),
-            ("negative-velocity", "Reject negative velocity."),
-            ("angle-over-90", "Reject an angle above 90 degrees."),
-            ("normal-case", "Test 30 m/s at 40 degrees."),
-        ):
-            if task_id == "zero-degree" and not re.search(r"\b0\s*degrees?\b", test_text):
-                continue
-            if (
-                task_id == "45-degree"
-                and not re.search(r"\b45\s*degrees?\b", test_text)
-            ):
-                continue
-            if task_id == "negative-velocity" and "negative velocity" not in test_text:
-                continue
-            if (
-                task_id == "angle-over-90"
-                and "above 90" not in test_text
-                and ">90" not in test_text
-            ):
-                continue
-            if task_id == "normal-case" and "30 m/s" not in test_text:
-                continue
-            changes.append(
-                MemoryChange(
-                    category="open_tasks",
-                    id=task_id,
-                    key=f"project.task.{task_id}",
-                    text=text,
-                    topic="Projectile Motion Calculator",
-                )
-            )
+        current_goal = f"Add unit tests for the {label}."
+    elif "implement" in lowered and (topic or "everything we discussed" in lowered):
+        # A bare request to implement something is only a weak goal signal: it may seed a goal
+        # but must never replace an explicitly stated one (see apply_memory_update).
+        current_goal = f"Implement the {label}."
+        goal_explicit = "everything we discussed" in lowered
 
     return MemoryUpdate(
         changes=changes,
         current_goal=current_goal,
+        goal_explicit=goal_explicit,
         memory_worthy=bool(changes or current_goal),
     )
 
@@ -441,15 +405,6 @@ def _project_state_changes(message: str) -> list[MemoryChange]:
             )
         )
     return changes
-
-
-def _is_projectile_calculator(message: str) -> bool:
-    return "projectile" in message and (
-        "calculator" in message
-        or "maximum height" in message
-        or "horizontal range" in message
-        or "flight time" in message
-    )
 
 
 def _gravity_value(message: str) -> str | None:

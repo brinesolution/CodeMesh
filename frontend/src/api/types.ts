@@ -26,6 +26,14 @@ export interface ChatMessage {
 
 export interface SessionDetail extends SessionSummary {
   messages: ChatMessage[];
+  has_more: boolean;
+  next_before_created_at: string | null;
+  next_before_id: number | null;
+}
+
+export interface SessionHistoryCursor {
+  beforeCreatedAt: string;
+  beforeId: number;
 }
 
 export interface RouteData {

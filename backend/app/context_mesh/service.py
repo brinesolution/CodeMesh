@@ -62,7 +62,10 @@ class ContextMeshService:
             return None
         context_row = self.repository.get_session_context(session_id)
         state = self._context_state(session_id, context_row)
-        messages = self.repository.all_messages(session_id)
+        # Bounded read: first/last window of the session plus the true total.
+        messages, total_messages = self.repository.message_window(
+            session_id, head=20, tail=self._MAX_MESSAGES - 20
+        )
         recent_messages = self.repository.recent_messages(
             session_id, self.settings.context_turns * 2
         )
@@ -80,7 +83,7 @@ class ContextMeshService:
                 updated_at=session.updated_at,
             ),
             router={"model": self._router_model(state)},
-            summary=self._summary(state, messages),
+            summary=self._summary(session_id, state),
             memory=memory,
             memory_history=self._memory_history(memory_events),
             recent_context=MeshRecentContext(message_ids=recent_ids, count=len(recent_ids)),
@@ -95,6 +98,7 @@ class ContextMeshService:
                 session,
                 context_row,
                 messages,
+                total_messages,
                 runs,
                 memory_events,
                 maintenance_runs,
@@ -117,16 +121,14 @@ class ContextMeshService:
             return self.models.get_model("router").model
         return self.settings.router_model
 
-    def _summary(self, state: SessionContextState, messages: list[ChatMessage]) -> MeshSummary:
+    def _summary(self, session_id: str, state: SessionContextState) -> MeshSummary:
         return MeshSummary(
             text=state.summary,
             through_message_id=state.summary_through_message_id,
             model=state.last_summary_model,
             updated_at=self._updated_at(state.updated_at),
-            message_count=sum(
-                1
-                for message in messages
-                if message.id <= (state.summary_through_message_id or -1)
+            message_count=self.repository.count_messages(
+                session_id, through_id=state.summary_through_message_id or -1
             ),
         )
 
@@ -416,6 +418,7 @@ class ContextMeshService:
         session: ChatSession,
         context: SessionContext | None,
         messages: list[ChatMessage],
+        total_messages: int,
         runs: list[ContextRun],
         memory_events: list[MemoryEvent],
         maintenance_runs: list[MaintenanceRun],
@@ -445,6 +448,7 @@ class ContextMeshService:
                     "model": item.model,
                     "route_confidence": item.route_confidence,
                 },
+                total=total_messages,
             ),
             self._table(
                 "session_context",
@@ -515,7 +519,9 @@ class ContextMeshService:
             tables=table_rows,
         )
 
-    def _table(self, name: str, records: list[Any], values) -> StorageTable:
+    def _table(
+        self, name: str, records: list[Any], values, *, total: int | None = None
+    ) -> StorageTable:
         columns = [column["name"] for column in inspect(self.repository.engine).get_columns(name)]
         rows = []
         for item in records:
@@ -525,9 +531,9 @@ class ContextMeshService:
         return StorageTable(
             name=name,
             columns=columns,
-            row_count=len(records),
+            row_count=total if total is not None else len(records),
             rows=rows,
-            truncated=False,
+            truncated=total is not None and total > len(records),
         )
 
     def _database_name(self) -> str:

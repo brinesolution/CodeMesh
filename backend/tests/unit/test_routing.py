@@ -27,7 +27,7 @@ class FakeGateway:
     async def unload(self, model: str):
         return None
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         yield StreamChunk(text="ok", done=False)
         yield StreamChunk(done=True)
 
@@ -133,8 +133,8 @@ async def test_high_confidence_non_artifact_route_is_preserved() -> None:
     assert result.routing_fallback is False
 
 
-async def test_generic_explanation_guardrail_corrects_neutral_router_drift() -> None:
-    gateway = FakeGateway(['{"expert":"stem","confidence":0.95,"reason":"science"}'])
+async def test_generic_explanation_guardrail_corrects_an_unsure_router() -> None:
+    gateway = FakeGateway(['{"expert":"stem","confidence":0.3,"reason":"science"}'])
     settings = Settings()
     service = RouterService(gateway, build_model_registry(settings)["router"], settings)
 
@@ -232,7 +232,7 @@ async def test_request_rate_input_check_routes_to_coding() -> None:
 
 
 async def test_input_check_followup_question_stays_conversational() -> None:
-    gateway = FakeGateway(['{"expert":"coding","confidence":0.95,"reason":"code"}'])
+    gateway = FakeGateway(['{"expert":"coding","confidence":0.3,"reason":"code"}'])
     settings = Settings()
     service = RouterService(gateway, build_model_registry(settings)["router"], settings)
 
@@ -240,3 +240,34 @@ async def test_input_check_followup_question_stays_conversational() -> None:
 
     assert result.expert is ExpertRoute.CONVERSATION
     assert result.routing_fallback is True
+
+
+def test_long_or_missing_reason_does_not_discard_a_valid_decision() -> None:
+    long_reason = "x" * 300
+    decision = parse_route_output(
+        '{"expert":"coding","confidence":1.0,"reason":"' + long_reason + '"}'
+    )
+    assert decision.expert is ExpertRoute.CODING
+    assert len(decision.reason) <= 160
+
+    assert parse_route_output('{"expert":"stem","confidence":0.8}').reason
+    assert parse_route_output('{"expert":"stem","confidence":0.8,"reason":null}').reason
+
+
+def test_confidence_is_normalized_instead_of_rejected() -> None:
+    assert parse_route_output('{"expert":"stem","confidence":95,"reason":"r"}').confidence == 0.95
+    assert parse_route_output('{"expert":"stem","confidence":-3,"reason":"r"}').confidence == 0.0
+    assert parse_route_output('{"expert":"stem","confidence":"0.7","reason":"r"}').confidence == 0.7
+
+
+async def test_confident_router_is_not_overridden_by_a_no_keyword_default() -> None:
+    # Held-out style prompt: no science keyword matches, so the rule engine only has its
+    # "general question" default. A confident router saying STEM must be respected.
+    gateway = FakeGateway(['{"expert":"stem","confidence":1.0,"reason":"optics"}'])
+    settings = Settings()
+    service = RouterService(gateway, build_model_registry(settings)["router"], settings)
+
+    result = await service.route("Why does a straight straw look bent when placed in water?")
+
+    assert result.expert is ExpertRoute.STEM
+    assert result.routing_fallback is False

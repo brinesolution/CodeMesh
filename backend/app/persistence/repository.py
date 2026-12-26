@@ -1,8 +1,10 @@
 import json
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.persistence.database import build_engine, build_session_factory
 from app.persistence.tables import (
@@ -37,17 +39,60 @@ class ChatRepository:
             db.refresh(item)
             return item
 
-    def list_sessions(self) -> list[ChatSession]:
+    def list_sessions(self, limit: int | None = None) -> list[ChatSession]:
         with self.session_factory() as db:
-            return list(db.scalars(select(ChatSession).order_by(ChatSession.updated_at.desc())))
+            statement = select(ChatSession).order_by(ChatSession.updated_at.desc())
+            if limit is not None:
+                statement = statement.limit(limit)
+            return list(db.scalars(statement))
 
-    def get_session(self, session_id: str) -> ChatSession | None:
+    def check_database(self) -> bool:
+        """Return whether a lightweight database readiness probe succeeds."""
+        try:
+            with self.engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            return True
+        except SQLAlchemyError:
+            return False
+
+    def get_session(
+        self, session_id: str, *, include_messages: bool = True
+    ) -> ChatSession | None:
         with self.session_factory() as db:
             item = db.get(ChatSession, session_id)
             if item is None:
                 return None
-            _ = item.messages
+            if include_messages:
+                _ = item.messages
             return item
+
+    def session_message_page(
+        self,
+        session_id: str,
+        *,
+        limit: int,
+        before_created_at: datetime | None = None,
+        before_id: int | None = None,
+    ) -> tuple[list[ChatMessage], bool]:
+        """Return a chronological page and whether older messages remain."""
+        with self.session_factory() as db:
+            query = select(ChatMessage).where(ChatMessage.session_id == session_id)
+            if before_created_at is not None and before_id is not None:
+                query = query.where(
+                    or_(
+                        ChatMessage.created_at < before_created_at,
+                        and_(
+                            ChatMessage.created_at == before_created_at,
+                            ChatMessage.id < before_id,
+                        ),
+                    )
+                )
+            query = query.order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(
+                limit + 1
+            )
+            rows = list(db.scalars(query))
+            has_more = len(rows) > limit
+            return list(reversed(rows[:limit])), has_more
 
     def delete_session(self, session_id: str) -> bool:
         with self.session_factory() as db:
@@ -79,6 +124,75 @@ class ChatRepository:
             query = (
                 select(ChatMessage)
                 .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+                .limit(limit)
+            )
+            return list(reversed(list(db.scalars(query))))
+
+    def count_user_messages(self, session_id: str) -> int:
+        with self.session_factory() as db:
+            return int(
+                db.scalar(
+                    select(func.count())
+                    .select_from(ChatMessage)
+                    .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
+                )
+                or 0
+            )
+
+    def messages_after(self, session_id: str, after_id: int | None) -> list[ChatMessage]:
+        """Messages with id greater than ``after_id`` (all when None), oldest first."""
+        with self.session_factory() as db:
+            query = select(ChatMessage).where(ChatMessage.session_id == session_id)
+            if after_id is not None:
+                query = query.where(ChatMessage.id > after_id)
+            ordered = query.order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+            return list(db.scalars(ordered))
+
+    def count_messages(self, session_id: str, *, through_id: int | None = None) -> int:
+        """Number of messages in a session, optionally only those with id <= ``through_id``."""
+        with self.session_factory() as db:
+            query = (
+                select(func.count())
+                .select_from(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+            )
+            if through_id is not None:
+                query = query.where(ChatMessage.id <= through_id)
+            return int(db.scalar(query) or 0)
+
+    def message_window(
+        self, session_id: str, *, head: int, tail: int
+    ) -> tuple[list[ChatMessage], int]:
+        """The first ``head`` and last ``tail`` messages (oldest first) plus the true total.
+
+        Reads at most ``head + tail`` rows however long the session is.
+        """
+        total = self.count_messages(session_id)
+        if total <= head + tail:
+            return self.all_messages(session_id), total
+        with self.session_factory() as db:
+            ordered = (
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+            )
+            first = list(db.scalars(ordered.limit(head)))
+            newest = (
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+                .limit(tail)
+            )
+            last = list(reversed(list(db.scalars(newest))))
+        return [*first, *last], total
+
+    def user_message_contents(self, session_id: str, limit: int = 400) -> list[str]:
+        """Oldest-first contents of the most recent ``limit`` user messages (bounded scan)."""
+        with self.session_factory() as db:
+            query = (
+                select(ChatMessage.content)
+                .where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
                 .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
                 .limit(limit)
             )
@@ -175,10 +289,10 @@ class ChatRepository:
             query = (
                 select(ContextRun)
                 .where(ContextRun.session_id == session_id)
-                .order_by(ContextRun.created_at.asc(), ContextRun.id.asc())
+                .order_by(ContextRun.created_at.desc(), ContextRun.id.desc())
                 .limit(limit)
             )
-            return list(db.scalars(query))
+            return list(reversed(list(db.scalars(query))))
 
     def add_memory_event(
         self,
@@ -261,17 +375,17 @@ class ChatRepository:
             query = (
                 select(MaintenanceRun)
                 .where(MaintenanceRun.session_id == session_id)
-                .order_by(MaintenanceRun.queued_at.asc(), MaintenanceRun.id.asc())
+                .order_by(MaintenanceRun.queued_at.desc(), MaintenanceRun.id.desc())
                 .limit(limit)
             )
-            return list(db.scalars(query))
+            return list(reversed(list(db.scalars(query))))
 
     def list_memory_events(self, session_id: str, limit: int = 128) -> list[MemoryEvent]:
         with self.session_factory() as db:
             query = (
                 select(MemoryEvent)
                 .where(MemoryEvent.session_id == session_id)
-                .order_by(MemoryEvent.created_at.asc(), MemoryEvent.id.asc())
+                .order_by(MemoryEvent.created_at.desc(), MemoryEvent.id.desc())
                 .limit(limit)
             )
-            return list(db.scalars(query))
+            return list(reversed(list(db.scalars(query))))

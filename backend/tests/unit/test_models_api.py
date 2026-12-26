@@ -27,7 +27,7 @@ class CatalogGateway:
     ) -> GenerationResult:
         return GenerationResult("{}", model)
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         yield StreamChunk(done=True)
 
     async def unload(self, model: str) -> None:

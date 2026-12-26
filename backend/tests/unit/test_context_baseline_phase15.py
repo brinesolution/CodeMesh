@@ -66,12 +66,13 @@ def test_shared_context_keeps_newest_messages_when_an_older_answer_exceeds_budge
         ContextAnalysis(requires_history=False, recent_turns_needed=0),
     )
 
-    assert [message["content"] for message in package.recent_messages] == [
-        "user-2",
-        "assistant-2",
-        "user-3",
-        "assistant-3",
-    ]
+    contents = [message["content"] for message in package.recent_messages]
+    # The newest turns are always kept intact; the oversized older answer is shortened in the
+    # middle instead of being dropped (or erasing the newer turns).
+    assert contents[-4:] == ["user-2", "assistant-2", "user-3", "assistant-3"]
+    oversized = next(content for content in contents if content.startswith("x"))
+    assert "characters omitted" in oversized and len(oversized) < 1000
+    assert sum(len(content) for content in contents) <= 1000
 
 
 def test_context_switches_disable_shared_layers_without_erasing_raw_history(tmp_path) -> None:

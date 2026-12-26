@@ -2,8 +2,10 @@ import asyncio
 import re
 import time
 from collections.abc import Callable
+from typing import TypeVar
 
 from app.config import Settings
+from app.context.extraction import infer_project_topic
 from app.context.parsing import parse_json_object
 from app.context.prompts import (
     CONTEXT_ANALYSIS_SYSTEM_PROMPT,
@@ -22,6 +24,8 @@ from app.context.schemas import (
 from app.models.gateway import ModelGateway
 from app.models.registry import ModelRegistry
 from app.routing.schema import deterministic_fallback
+
+T = TypeVar("T")
 
 
 class ContextIntelligence:
@@ -136,10 +140,10 @@ class ContextIntelligence:
         self,
         system_prompt: str,
         prompt: str,
-        validator: Callable[[object], object],
+        validator: Callable[[object], T],
         *,
         timeout_seconds: float,
-    ) -> object | None:
+    ) -> T | None:
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -185,7 +189,7 @@ def _parse_memory_update(payload: object) -> MemoryUpdate:
     if "changes" in payload:
         return MemoryUpdate.model_validate(payload)
 
-    changes = []
+    changes: list[object] = []
     for action, values in (("add", payload.get("add")), ("update", payload.get("update"))):
         if isinstance(values, dict):
             values = [
@@ -272,27 +276,44 @@ def _normalize_analysis(
     )
 
 
+# Words that unambiguously point back at the earlier conversation.
+_EXPLICIT_REFERENCE = re.compile(
+    r"\b(?:previous|previously|earlier|same|continue|again|accordingly|discussed|decided|"
+    r"go back|all three|historical|history|decisions|remaining|as above|the above|mentioned|"
+    r"last time|so far|you said|we said|we decided|we agreed)\b|"
+    r"\b(?:the|that|those|these)\s+(?:function|code|query|value|values|result|results|"
+    r"formula|implementation|roots|calculation|expected value)\b|"
+    r"\b(?:using the expected value|what did (?:we|i) tell you|what did we decide|"
+    r"what were we about to|current requirement|current value)\b"
+)
+_PRONOUN = re.compile(r"\b(?:it|this|that|those|these|them)\b")
+_ACTION_PRONOUN = re.compile(
+    r"\b(?:explain|fix|modify|change|improve|rewrite|translate|convert|optimi[sz]e|refactor|"
+    r"summari[sz]e|use|add|do|make|show|run|test|simplify|expand|shorten|extend|update|"
+    r"implement|apply|keep|remove|redo|repeat)\s+(?:it|this|that|those|these|them)\b"
+)
+_SHORT_FOLLOWUP_WORDS = 9
+
+
 def _has_context_reference(message: str) -> bool:
-    return bool(
-        re.search(
-            r"\b(previous|earlier|before|same|that|those|it|continue|again|accordingly|"
-            r"discussed|decided|go back|all three|this|historical|history|decisions|remaining)\b|"
-            r"\b(?:the|that|those|these)\s+(?:function|code|query|value|values|result|results|"
-            r"formula|implementation|roots|calculation|expected value)\b|"
-            r"\b(?:using the expected value|what did (?:we|i) tell you|what did we decide|"
-            r"what were we about to|current requirement|current value)\b",
-            message.lower(),
-        )
-    )
+    """Does the message lean on earlier turns?
+
+    Explicit back-references ("earlier", "we decided", "the function") always count. The bare
+    pronouns it/this/that/those/them only count in a short, single-line follow-up ("now explain
+    that", "do it again", "that should be faster"): in a long message or one carrying its own
+    code they usually refer to something stated in the same message, and counting every such
+    message as a reference needlessly pulls history, summary, and memory into the prompt.
+    """
+    lowered = message.lower()
+    if _EXPLICIT_REFERENCE.search(lowered):
+        return True
+    if "```" in lowered or "\n" in message.strip():
+        return False
+    if not _PRONOUN.search(lowered):
+        return False
+    return len(lowered.split()) <= _SHORT_FOLLOWUP_WORDS or bool(_ACTION_PRONOUN.search(lowered))
 
 
 def _infer_topic_from_request(message: str, state: SessionContextState) -> str | None:
-    lowered = message.lower()
-    if "projectile" in lowered and (
-        "calculator" in lowered
-        or "maximum height" in lowered
-        or "horizontal range" in lowered
-        or "flight time" in lowered
-    ):
-        return "Projectile Motion Calculator"
-    return state.current_topic
+    # A project the user just announced wins; otherwise keep the session's current topic.
+    return infer_project_topic(message) or state.current_topic

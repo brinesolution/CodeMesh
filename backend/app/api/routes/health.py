@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 router = APIRouter(tags=["health"])
 
 
 @router.get("/health")
-async def health(request: Request) -> dict[str, object]:
+async def health(request: Request, response: Response) -> dict[str, object]:
     runtime = request.app.state
+    database_ready = runtime.repository.check_database()
     runtime_health = await runtime.gateway.health()
     configured = [
         {
@@ -15,10 +16,12 @@ async def health(request: Request) -> dict[str, object]:
         }
         for spec in runtime.models.values()
     ]
+    if not database_ready:
+        response.status_code = 503
     return {
-        "status": "ok",
+        "status": "ok" if database_ready else "unavailable",
         "backend": "up",
         "ollama": "up" if runtime_health.reachable else "down",
-        "database": "up",
+        "database": "up" if database_ready else "down",
         "models": configured,
     }

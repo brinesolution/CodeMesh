@@ -17,7 +17,7 @@ class StreamingFakeGateway:
     ):
         return GenerationResult('{"expert":"coding","confidence":1,"reason":"code"}', model)
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         yield StreamChunk(text="```python\nprint('hi')\n", done=False)
         yield StreamChunk(text="```", done=False)
         yield StreamChunk(done=True)

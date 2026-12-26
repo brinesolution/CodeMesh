@@ -1,4 +1,4 @@
-import type { ContextIntelligenceSettings, ContextSettingsResponse, Mode, ModelConfiguration, ModelRole, SessionContext, SessionDetail, SessionSummary, StreamEvent, SystemSnapshot } from "./types";
+import type { ContextIntelligenceSettings, ContextSettingsResponse, Mode, ModelConfiguration, ModelRole, SessionContext, SessionDetail, SessionHistoryCursor, SessionSummary, StreamEvent, SystemSnapshot } from "./types";
 import { getContextMesh } from "../features/context-mesh/api/contextMeshApi";
 import { parseNdjsonChunk } from "./stream";
 
@@ -24,7 +24,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listSessions: () => request<SessionSummary[]>("/sessions"),
-  getSession: (id: string) => request<SessionDetail>(`/sessions/${id}`),
+  getSession: (id: string, cursor?: SessionHistoryCursor) => {
+    const query = new URLSearchParams({ limit: "100" });
+    if (cursor) {
+      query.set("before_created_at", cursor.beforeCreatedAt);
+      query.set("before_id", String(cursor.beforeId));
+    }
+    return request<SessionDetail>(`/sessions/${id}?${query.toString()}`);
+  },
   createSession: (preferredMode: Mode = "auto", title = "New chat") =>
     request<SessionSummary>("/sessions", {
       method: "POST",

@@ -20,17 +20,45 @@ PROMPTS = {
 }
 
 
+def validate_sampling(*, rounds: int, warmup: int) -> None:
+    if rounds < 1:
+        raise ValueError("rounds must be at least 1")
+    if warmup < 0:
+        raise ValueError("warmup must be non-negative")
+
+
+def summarize_samples(values: list[float], *, warmup: int) -> dict[str, int | float]:
+    measured = values[warmup:]
+    if not measured:
+        raise ValueError("at least one measured sample is required")
+    return {
+        "count": len(measured),
+        "warmup_count": warmup,
+        "mean_ms": round(statistics.mean(measured), 2),
+        "min_ms": round(min(measured), 2),
+        "max_ms": round(max(measured), 2),
+        "p50_ms": percentile(measured, 0.50),
+        "p90_ms": percentile(measured, 0.90),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Measure local CodeMesh route and specialist latency."
     )
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--warmup", type=int, default=1, help="Unmeasured rounds per specialist")
     parser.add_argument("--output", default="evaluation/reports/latency_phase15.json")
     args = parser.parse_args()
+    try:
+        validate_sampling(rounds=args.rounds, warmup=args.warmup)
+    except ValueError as exc:
+        parser.error(str(exc))
     measurements: list[dict[str, object]] = []
+    warmup_measurements: list[dict[str, object]] = []
     with httpx.Client(base_url=args.api, timeout=240.0) as client:
-        for round_number in range(1, args.rounds + 1):
+        for round_number in range(1, args.warmup + args.rounds + 1):
             for expert, prompt in PROMPTS.items():
                 before = client.get("/api/v1/system").json()
                 started = time.perf_counter()
@@ -39,24 +67,36 @@ def main() -> int:
                 response.raise_for_status()
                 payload = response.json()
                 after = client.get("/api/v1/system").json()
-                measurements.append(
-                    {
-                        "round": round_number,
-                        "expert": expert,
-                        "elapsed_ms": elapsed,
-                        "route": payload.get("route"),
-                        "metrics": payload.get("metrics"),
-                        "before": before,
-                        "after": after,
-                    }
-                )
-                print(f"round {round_number} {expert}: {elapsed:.0f} ms")
+                row = {
+                    "round": round_number,
+                    "expert": expert,
+                    "elapsed_ms": elapsed,
+                    "sample_type": "warmup" if round_number <= args.warmup else "measured",
+                    "route": payload.get("route"),
+                    "metrics": payload.get("metrics"),
+                    "before": before,
+                    "after": after,
+                }
+                if round_number > args.warmup:
+                    measurements.append(row)
+                    print(f"round {round_number - args.warmup} {expert}: {elapsed:.0f} ms")
+                else:
+                    warmup_measurements.append(row)
+                    print(f"warm-up {round_number} {expert}: {elapsed:.0f} ms (excluded)")
     grouped = {
-        expert: [float(row["elapsed_ms"]) for row in measurements if row["expert"] == expert]
+        expert: [
+            float(row["elapsed_ms"])
+            for row in [*warmup_measurements, *measurements]
+            if row["expert"] == expert
+        ]
         for expert in PROMPTS
     }
     metric_values = {
-        name: [float(row["metrics"].get(name) or 0) for row in measurements if row.get("metrics")]
+        name: [
+            float(row["metrics"].get(name) or 0)
+            for row in measurements
+            if row.get("metrics")
+        ]
         for name in (
             "route_latency_ms",
             "generation_latency_ms",
@@ -66,16 +106,16 @@ def main() -> int:
     }
     snapshots = [row["after"] for row in measurements if row.get("after")]
     report = {
+        "sampling": {
+            "measured_rounds": args.rounds,
+            "warmup_rounds_per_specialist": args.warmup,
+            "measured_samples_per_specialist": args.rounds,
+            "warmup_samples_excluded_per_specialist": args.warmup,
+        },
+        "warmup_measurements": warmup_measurements,
         "measurements": measurements,
         "summary": {
-            expert: {
-                "count": len(values),
-                "mean_ms": round(statistics.mean(values), 2),
-                "min_ms": round(min(values), 2),
-                "max_ms": round(max(values), 2),
-                "p50_ms": percentile(values, 0.50),
-                "p90_ms": percentile(values, 0.90),
-            }
+            expert: summarize_samples(values, warmup=args.warmup)
             for expert, values in grouped.items()
         },
         "metric_summary": {

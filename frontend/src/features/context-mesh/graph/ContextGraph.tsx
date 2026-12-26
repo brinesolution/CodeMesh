@@ -11,12 +11,13 @@ interface Props {
   filters: Record<GraphFilter, boolean>;
   showSuperseded: boolean;
   search: string;
+  matchesOnly: boolean;
   onSelect: (inspector: NodeInspectorData) => void;
 }
 
-export function ContextGraph({ data, filters, showSuperseded, search, onSelect }: Props) {
+export function ContextGraph({ data, filters, showSuperseded, search, matchesOnly, onSelect }: Props) {
   const [hovered, setHovered] = useState<NodeInspectorData | null>(null);
-  const { nodes, edges } = useMemo(() => buildContextGraph(data, { filters, showSuperseded, search }), [data, filters, search, showSuperseded]);
+  const { nodes, edges } = useMemo(() => buildContextGraph(data, { filters, showSuperseded, search, matchesOnly }), [data, filters, matchesOnly, search, showSuperseded]);
   return (
     <div className="context-graph" aria-label="Context relationship graph">
       <ReactFlow
@@ -34,7 +35,7 @@ export function ContextGraph({ data, filters, showSuperseded, search, onSelect }
         {nodes.length > 16 && <MiniMap nodeColor={(node) => String((node.data as { accent?: string }).accent ?? "#52657a")} pannable zoomable position="bottom-right" />}
       </ReactFlow>
       {hovered && <div className="mesh-hover-preview" role="status"><span>{hovered.type}</span><strong>{hovered.title}</strong><p>{hovered.fields.find((field: InspectorField) => field[0] === "Content")?.[1] ?? hovered.fields[0]?.[1] ?? "Select to inspect details."}</p></div>}
-      {!nodes.length && <div className="mesh-graph-empty"><strong>No graph data matches these filters.</strong><span>Enable a category or clear search to continue.</span></div>}
+      {!nodes.length && <div className="mesh-graph-empty"><strong>{search.trim() && matchesOnly ? "No graph nodes match this search." : "No graph data matches these filters."}</strong><span>Enable a category or clear search to continue.</span></div>}
     </div>
   );
 }

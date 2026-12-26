@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { api, streamChat } from "./api/client";
-import type { ChatMessage, ContextIntelligenceSettings, ContextSettingsResponse, MetricsData, Mode, ModelConfiguration, ModelRole, RouteData, SessionContext, SessionDetail, SessionSummary, StreamEvent, SystemSnapshot, ValidationData } from "./api/types";
+import type { ChatMessage, ContextIntelligenceSettings, ContextSettingsResponse, MetricsData, Mode, ModelConfiguration, ModelRole, RouteData, SessionContext, SessionDetail, SessionHistoryCursor, SessionSummary, StreamEvent, SystemSnapshot, ValidationData } from "./api/types";
 import { Sidebar } from "./components/app-shell/Sidebar";
 import { Header } from "./components/app-shell/Header";
 import { ChatView } from "./components/chat/ChatView";
 import { TelemetryDrawer } from "./components/telemetry/TelemetryDrawer";
-import { ContextMeshOverlay } from "./features/context-mesh/ContextMeshOverlay";
+const ContextMeshOverlay = lazy(() => import("./features/context-mesh/ContextMeshOverlay").then((module) => ({ default: module.ContextMeshOverlay })));
 import { useContextMesh } from "./features/context-mesh/hooks/useContextMesh";
 import { modeLabel } from "./lib/format";
 import { latestAssistantMessage, metricsDataFromMessage, routeDataFromMessage, validationDataFromMessage } from "./lib/routing";
+import { applyTheme, readSystemTheme, readThemePreference, THEME_STORAGE_KEY, type EffectiveTheme, type ThemePreference } from "./theme";
 
 function errorMessage(code: string | undefined, fallback: string): string {
   return ({
@@ -18,16 +19,32 @@ function errorMessage(code: string | undefined, fallback: string): string {
     GENERATION_TIMEOUT: "The model took too long to respond. Retry or switch expert.",
     GENERATION_CANCELLED: "Generation stopped.",
     INPUT_TOO_LONG: "That message is longer than the local input limit.",
+    SESSION_BUSY: "This conversation is still answering. Wait for it to finish or press Stop.",
+    EMPTY_RESPONSE: "The model returned an empty response. Try again or choose another specialist.",
   } as Record<string, string>)[code ?? ""] ?? fallback;
 }
 
+const STREAM_PHASE_LABELS: Record<string, string> = {
+  model_loading: "Loading the specialist model…",
+  generating: "Generating…",
+  repairing: "Checking the answer and fixing it…",
+};
+
 export default function App() {
+  const [themePreference, setThemePreference] = useState<ThemePreference>(readThemePreference);
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() => readSystemTheme() === "dark");
+  const theme: EffectiveTheme = themePreference === "system" ? (systemPrefersDark ? "dark" : "light") : themePreference;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyCursor, setHistoryCursor] = useState<SessionHistoryCursor | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(false);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [streamPhase, setStreamPhase] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [contextMeshOpen, setContextMeshOpen] = useState(false);
@@ -52,12 +69,48 @@ export default function App() {
   const [metrics, setMetrics] = useState<MetricsData | undefined>();
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const activeSessionRef = useRef<string | null>(null);
+  const activeRequestRef = useRef<{ id: number; sessionId: string | null; controller: AbortController | null } | null>(null);
+  const requestSequenceRef = useRef(0);
+  const sessionLoadSequenceRef = useRef(0);
+  const historyRequestRef = useRef(0);
   const lastPromptRef = useRef<{ text: string; mode: Mode } | null>(null);
   const contextMesh = useContextMesh(activeSessionId, contextMeshOpen, contextMeshRefreshKey);
 
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setSystemPrefersDark(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
+
+  useEffect(() => {
+    applyTheme(document.documentElement, theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    const next: EffectiveTheme = theme === "dark" ? "light" : "dark";
+    setThemePreference(next);
+    try { window.localStorage.setItem(THEME_STORAGE_KEY, next); } catch { /* The in-memory choice still applies for this visit. */ }
+  };
+
+  const useSystemTheme = () => {
+    setThemePreference("system");
+    try { window.localStorage.removeItem(THEME_STORAGE_KEY); } catch { /* The system choice still applies for this visit. */ }
+  };
+
   const restoreSessionState = (detail: SessionDetail) => {
     const assistant = latestAssistantMessage(detail.messages);
+    const hasOlderPage = detail.has_more && detail.next_before_created_at !== null && detail.next_before_id !== null;
     setMessages(detail.messages);
+    setHistoryHasMore(hasOlderPage);
+    setHistoryCursor(detail.has_more && detail.next_before_created_at !== null && detail.next_before_id !== null
+      ? { beforeCreatedAt: detail.next_before_created_at, beforeId: detail.next_before_id }
+      : null);
+    setLoadingEarlier(false);
+    setSessionLoading(false);
     setRoute(routeDataFromMessage(assistant, detail.preferred_mode, undefined, detail.id));
     setMetrics(metricsDataFromMessage(assistant));
     setValidation(validationDataFromMessage(assistant));
@@ -76,11 +129,25 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const navigationId = ++sessionLoadSequenceRef.current;
     void refreshSessions().then(async (loaded) => {
-      if (loaded[0]) {
+      if (loaded[0] && sessionLoadSequenceRef.current === navigationId) {
+        activeSessionRef.current = loaded[0].id;
         setActiveSessionId(loaded[0].id);
         setMode(loaded[0].preferred_mode ?? "auto");
-        try { restoreSessionState(await api.getSession(loaded[0].id)); } catch { setOnline(false); }
+        setSessionLoading(true);
+        const loadId = ++sessionLoadSequenceRef.current;
+        try {
+          const detail = await api.getSession(loaded[0].id);
+          if (sessionLoadSequenceRef.current === loadId && activeSessionRef.current === loaded[0].id) restoreSessionState(detail);
+        } catch {
+          // Never leave the composer stuck on "Loading conversation": release it and explain how to retry.
+          if (sessionLoadSequenceRef.current === loadId && activeSessionRef.current === loaded[0].id) {
+            setSessionLoading(false);
+            setError("That conversation could not be loaded. Select it again to retry.");
+          }
+          setOnline(false);
+        }
       }
     });
   }, [refreshSessions]);
@@ -210,20 +277,63 @@ export default function App() {
   }, []);
 
   const selectSession = async (id: string) => {
+    const loadId = ++sessionLoadSequenceRef.current;
+    historyRequestRef.current++;
+    activeSessionRef.current = id;
+    setActiveSessionId(id);
+    setMessages([]);
+    setHistoryHasMore(false);
+    setHistoryCursor(null);
+    setSessionLoading(true);
+    setRoute(undefined); setValidation(undefined); setMetrics(undefined); setError(null);
+    const running = activeRequestRef.current;
+    activeRequestRef.current = null;
+    abortRef.current = null;
+    running?.controller?.abort();
+    setIsStreaming(false);
     try {
       const detail = await api.getSession(id);
+      if (sessionLoadSequenceRef.current !== loadId) return;
       setActiveSessionId(id); setMode(detail.preferred_mode ?? "auto"); setError(null); restoreSessionState(detail); setSidebarOpen(false);
-    } catch { setError("That conversation could not be loaded."); }
+    } catch { if (sessionLoadSequenceRef.current === loadId) { setSessionLoading(false); setError("That conversation could not be loaded. Select it again to retry."); } }
   };
 
-  const newChat = () => { abortRef.current?.abort(); setActiveSessionId(null); setSessionContext(null); setMessages([]); setInput(""); setMode("auto"); setError(null); setRoute(undefined); setValidation(undefined); setMetrics(undefined); setSidebarOpen(false); setContextMeshOpen(false); };
+  const newChat = () => { sessionLoadSequenceRef.current++; historyRequestRef.current++; const running = activeRequestRef.current; activeRequestRef.current = null; abortRef.current = null; activeSessionRef.current = null; running?.controller?.abort(); setIsStreaming(false); setSessionLoading(false); setActiveSessionId(null); setHistoryHasMore(false); setHistoryCursor(null); setSessionContext(null); setMessages([]); setInput(""); setMode("auto"); setError(null); setRoute(undefined); setValidation(undefined); setMetrics(undefined); setSidebarOpen(false); setContextMeshOpen(false); };
 
   const deleteSession = async (id: string) => {
     try { await api.deleteSession(id); const remaining = await refreshSessions(); if (id === activeSessionId) { if (remaining[0]) await selectSession(remaining[0].id); else newChat(); } } catch { setError("The conversation could not be deleted."); }
   };
 
-  const handleEvent = (event: StreamEvent) => {
+  const loadEarlier = async () => {
+    const sessionId = activeSessionRef.current;
+    const beforeId = historyCursor;
+    if (!sessionId || beforeId === null || loadingEarlier || !historyHasMore) return;
+    const requestId = ++historyRequestRef.current;
+    setLoadingEarlier(true);
+    try {
+      const page = await api.getSession(sessionId, beforeId);
+      if (requestId !== historyRequestRef.current || activeSessionRef.current !== sessionId) return;
+      const hasOlderPage = page.has_more && page.next_before_created_at !== null && page.next_before_id !== null;
+      setMessages((current) => [...page.messages, ...current]);
+      setHistoryHasMore(hasOlderPage);
+      setHistoryCursor(page.has_more && page.next_before_created_at !== null && page.next_before_id !== null
+        ? { beforeCreatedAt: page.next_before_created_at, beforeId: page.next_before_id }
+        : null);
+    } catch {
+      if (requestId === historyRequestRef.current) setError("Earlier messages could not be loaded.");
+    } finally {
+      if (requestId === historyRequestRef.current) setLoadingEarlier(false);
+    }
+  };
+
+  const handleEvent = (request: NonNullable<typeof activeRequestRef.current>, event: StreamEvent) => {
+    if (activeRequestRef.current !== request || request.sessionId !== activeSessionRef.current) return;
     if (event.type === "route") setRoute(event.data as unknown as RouteData);
+    if (event.type === "status") setStreamPhase(STREAM_PHASE_LABELS[String(event.data.state ?? "")] ?? null);
+    if (event.type === "replace") {
+      const text = String(event.data.text ?? "");
+      setMessages((current) => { const next = [...current]; const last = next[next.length - 1]; if (last?.role === "assistant") next[next.length - 1] = { ...last, content: text }; return next; });
+    }
     if (event.type === "token") {
       const text = String(event.data.text ?? "");
       setMessages((current) => { const next = [...current]; const last = next[next.length - 1]; if (last?.role === "assistant") next[next.length - 1] = { ...last, content: last.content + text }; return next; });
@@ -236,31 +346,41 @@ export default function App() {
 
   const sendMessage = async (text = input, selectedMode = mode, displayUser = true) => {
     const trimmed = text.trim();
-    if (!trimmed || isStreaming) return;
-    setError(null); setInput(""); setRoute(undefined); setValidation(undefined); setMetrics(undefined); setIsStreaming(true);
+    if (!trimmed || isStreaming || sessionLoading) return;
+    setError(null); setInput(""); setRoute(undefined); setValidation(undefined); setMetrics(undefined); setIsStreaming(true); setStreamPhase("Routing your request…");
     lastPromptRef.current = { text: trimmed, mode: selectedMode };
-    let sessionId = activeSessionId;
+    const request = { id: ++requestSequenceRef.current, sessionId: activeSessionRef.current, controller: null as AbortController | null };
+    activeRequestRef.current = request;
     try {
-      if (!sessionId) { const created = await api.createSession(selectedMode); sessionId = created.id; setActiveSessionId(sessionId); }
+      if (!request.sessionId) {
+        const created = await api.createSession(selectedMode);
+        if (activeRequestRef.current !== request) return;
+        request.sessionId = created.id;
+        activeSessionRef.current = created.id;
+        setActiveSessionId(created.id);
+      }
+      const sessionId = request.sessionId!;
       if (displayUser) setMessages((current) => [...current, { id: `u-${Date.now()}`, role: "user", content: trimmed }, { id: `a-${Date.now()}`, role: "assistant", content: "", transient: true }]);
       else setMessages((current) => [...current.filter((message, index) => !(index === current.length - 1 && message.role === "assistant")), { id: `a-${Date.now()}`, role: "assistant", content: "", transient: true }]);
-      const controller = new AbortController(); abortRef.current = controller;
-      await streamChat({ message: trimmed, mode: selectedMode, sessionId }, controller.signal, handleEvent);
-      await refreshSessions();
+      const controller = new AbortController(); request.controller = controller; abortRef.current = controller;
+      await streamChat({ message: trimmed, mode: selectedMode, sessionId }, controller.signal, (event) => handleEvent(request, event));
+      if (activeRequestRef.current === request) await refreshSessions();
     } catch (caught) {
-      if ((caught as Error).name !== "AbortError") setError(errorMessage(undefined, (caught as Error).message || "The local request failed."));
-    } finally { setIsStreaming(false); abortRef.current = null; }
+      if (activeRequestRef.current === request && (caught as Error).name !== "AbortError") setError(errorMessage(undefined, (caught as Error).message || "The local request failed."));
+    } finally {
+      if (activeRequestRef.current === request) { activeRequestRef.current = null; abortRef.current = null; setIsStreaming(false); }
+    }
   };
 
-  const stop = () => { abortRef.current?.abort(); setIsStreaming(false); setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content || "Generation stopped.", transient: false } : message)); };
+  const stop = () => { const request = activeRequestRef.current; activeRequestRef.current = null; abortRef.current = null; request?.controller?.abort(); setIsStreaming(false); setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content || "Generation stopped.", transient: false } : message)); };
   const regenerate = () => { const prompt = lastPromptRef.current; if (prompt) void sendMessage(prompt.text, prompt.mode, false); };
   const promptCard = (prompt: string, promptMode: Mode) => { setMode(promptMode); void sendMessage(prompt, promptMode); };
 
   return <div className="app-shell">
     <Sidebar sessions={sessions} activeId={activeSessionId} open={sidebarOpen} ollamaOnline={online} onNew={newChat} onSelect={(id) => void selectSession(id)} onDelete={(id) => void deleteSession(id)} onClose={() => setSidebarOpen(false)} onTelemetry={() => setTelemetryOpen(true)} onContextMesh={() => setContextMeshOpen(true)} meshMemoryCount={contextMesh.data ? contextMesh.data.memory.facts.length + contextMesh.data.memory.decisions.length + contextMesh.data.memory.constraints.length + contextMesh.data.memory.preferences.length + contextMesh.data.memory.open_tasks.length + (contextMesh.data.memory.current_goal ? 1 : 0) : sessionContext ? sessionContext.memory.facts.length + sessionContext.memory.decisions.length + sessionContext.memory.constraints.length + sessionContext.memory.preferences.length + sessionContext.memory.open_tasks.length + (sessionContext.memory.current_goal ? 1 : 0) : undefined} meshRecentCount={contextMesh.data?.recent_context.count ?? (sessionContext ? sessionContext.recent_context_turns * 2 : undefined)} />
     {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
-    <div className="main-pane"><Header mode={mode} online={online} onMenu={() => setSidebarOpen(true)} onTelemetry={() => setTelemetryOpen(true)} /><ChatView sessionId={activeSessionId} routerModel={modelConfiguration?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} error={error} route={route} validation={validation} metrics={metrics} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage()} onStop={stop} onPrompt={promptCard} onRegenerate={regenerate} /></div>
+    <div className="main-pane"><Header mode={mode} online={online} theme={theme} themePreference={themePreference} onToggleTheme={toggleTheme} onUseSystemTheme={useSystemTheme} onMenu={() => setSidebarOpen(true)} onTelemetry={() => setTelemetryOpen(true)} /><ChatView phase={streamPhase} sessionId={activeSessionId} routerModel={modelConfiguration?.assignments.router ?? null} messages={messages} input={input} mode={mode} isStreaming={isStreaming} sessionLoading={sessionLoading} error={error} route={route} validation={validation} metrics={metrics} hasEarlierMessages={historyHasMore} loadingEarlier={loadingEarlier} onLoadEarlier={() => void loadEarlier()} onInput={setInput} onModeChange={setMode} onSend={() => void sendMessage()} onStop={stop} onPrompt={promptCard} onRegenerate={regenerate} /></div>
     <TelemetryDrawer open={telemetryOpen} system={system} route={route} metrics={metrics} modelConfiguration={modelConfiguration} modelError={modelError} modelsLoading={modelsLoading} savingModelRole={savingModelRole} resettingModels={resettingModels} onRefreshModels={() => void refreshModels()} onAssignModel={(role, model) => void assignModel(role, model)} onResetModels={() => void resetModels()} contextSettings={contextSettings} contextSettingsError={contextSettingsError} contextSettingsLoading={contextSettingsLoading} savingContextKey={savingContextKey} resettingContext={resettingContext} onRefreshContextSettings={() => void refreshContextSettings()} onToggleContextSetting={(key, value) => void toggleContextSetting(key, value)} onResetContextSettings={() => void resetContextSettings()} sessionId={activeSessionId} sessionContext={sessionContext} contextError={contextError} contextLoading={contextLoading} onRefreshContext={() => void refreshContext()} onClose={() => setTelemetryOpen(false)} />
-    {contextMeshOpen && <ContextMeshOverlay data={contextMesh.data} loading={contextMesh.loading} error={contextMesh.error} onClose={() => setContextMeshOpen(false)} onRetry={() => void contextMesh.refresh()} />}
+    {contextMeshOpen && <Suspense fallback={null}><ContextMeshOverlay data={contextMesh.data} loading={contextMesh.loading} error={contextMesh.error} onClose={() => setContextMeshOpen(false)} onRetry={() => void contextMesh.refresh()} /></Suspense>}
   </div>;
 }

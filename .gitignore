@@ -107,3 +107,6 @@ DEBUG_*.md
 SCRATCH_*.md
 agent-scratch*.md
 scratchpad*.md
+
+# Local multi-agent review artifacts (audits, trial records); not part of the product.
+.court-council/

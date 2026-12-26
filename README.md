@@ -36,7 +36,8 @@ The project is designed for local operation first: Ollama provides inference, Fa
 | Multi-model routing | Auto mode selects Conversation, Math & Science, or Coding specialists; manual modes remain available. |
 | Runtime model assignment | Any locally installed Ollama model can be assigned to Router, Conversation, STEM, or Coding without restarting CodeMesh. |
 | Shared context intelligence | Recent messages, rolling summaries, structured memory, goals, decisions, and constraints are assembled into bounded specialist context. |
-| Persistent local sessions | SQLite stores chats and context locally and reconstructs state after restart. |
+| Persistent local sessions | SQLite stores chats and context locally and reconstructs state after restart; long chats load in pages with a "load earlier messages" control. |
+| Day / night theme | Follows the operating system by default; the header toggle overrides it and a "use system appearance" action resets it. |
 | Context Mesh | Interactive Graph, Context, Timeline, and Storage views show how a selected chat is remembered and assembled. |
 | Streaming and telemetry | Responses stream to the UI while system health, model state, CPU, RAM, and GPU data remain inspectable. |
 | Local-first privacy | No paid model API is required; chat databases, local environments, logs, and model files are excluded from Git. |
@@ -147,11 +148,13 @@ It displays application-visible context and operational metadata only; it does n
 
 ## Testing
 
-Run the standard local checks from the repository root:
+Run the standard local checks from the repository root (backend, evaluation, and frontend; it fails on the first failing stage):
 
 ```powershell
 .\scripts\test.ps1
 ```
+
+`.\scripts\selftest.ps1` additionally verifies the launch/stop safety logic offline.
 
 Live Ollama tests are intentionally separate from the fast suite:
 

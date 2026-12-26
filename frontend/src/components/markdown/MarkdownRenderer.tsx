@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { Clipboard, Check } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+
+const HighlightedCode = lazy(() => import("./HighlightedCode"));
 
 interface Props { content: string; }
 
@@ -43,9 +43,9 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <SyntaxHighlighter language={language || "text"} style={oneDark} customStyle={{ background: "transparent" }}>
-        {value}
-      </SyntaxHighlighter>
+      <Suspense fallback={<pre><code>{value}</code></pre>}>
+        <HighlightedCode language={language} value={value} />
+      </Suspense>
     </div>
   );
 }

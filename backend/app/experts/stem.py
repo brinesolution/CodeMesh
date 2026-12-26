@@ -11,5 +11,6 @@ STEM_EXPERT = ExpertDefinition(
     ),
     context_char_limit=16000,
     validator="stem",
+    temperature=0.2,
 )
 

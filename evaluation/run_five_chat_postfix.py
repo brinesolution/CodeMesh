@@ -17,6 +17,15 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+from acceptance import (
+    Thresholds,
+    context_success,
+    evaluate_acceptance,
+    exit_code,
+    history_available,
+    ratio,
+)
 from semantic_checks import (
     contains_all,
     evaluate_code_answer,
@@ -717,7 +726,22 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--timeout", type=float, default=240.0)
     parser.add_argument("--maintenance-wait", type=float, default=45.0)
+    defaults = Thresholds()
+    parser.add_argument("--min-route-accuracy", type=float, default=defaults.min_route_accuracy)
+    parser.add_argument(
+        "--min-response-accuracy", type=float, default=defaults.min_response_accuracy
+    )
+    parser.add_argument(
+        "--min-context-accuracy", type=float, default=defaults.min_context_accuracy
+    )
+    parser.add_argument("--max-errors", type=int, default=defaults.max_errors)
     args = parser.parse_args()
+    thresholds = Thresholds(
+        min_route_accuracy=args.min_route_accuracy,
+        min_response_accuracy=args.min_response_accuracy,
+        min_context_accuracy=args.min_context_accuracy,
+        max_errors=args.max_errors,
+    )
     report: dict[str, Any] = {
         "test_suite": "CodeMesh Phase 15 Five-Chat Postfix Benchmark",
         "test_type": "live_new_sessions",
@@ -805,13 +829,9 @@ def main() -> int:
     route_correct = sum(bool(turn["route_correct"]) for turn in all_turns)
     complete = sum(bool(turn["stream_completed"]) for turn in all_turns)
     context_turns = [turn for turn in all_turns if turn["requires_context"]]
-    context_success = sum(
-        bool(
-            (turn["context_observation"]["recent_message_count"] or 0) > 0
-            or turn["context_observation"]["reference_detected"]
-        )
-        for turn in context_turns
-    )
+    # Success needs history in the package AND a passing task-specific answer check.
+    context_successes = sum(context_success(turn) for turn in context_turns)
+    context_history_available = sum(history_available(turn) for turn in context_turns)
     latencies = [float(turn["elapsed_ms"]) for turn in all_turns]
     report["summary"] = {
         "chat_count": len(report["chats"]),
@@ -819,18 +839,16 @@ def main() -> int:
         "complete_turns": complete,
         "missing_turns": len(all_turns) - complete,
         "route_correct": route_correct,
-        "route_accuracy": round(route_correct / len(all_turns), 4) if all_turns else 0,
+        "route_accuracy": ratio(route_correct, len(all_turns)),
         "context_reference_turns": len(context_turns),
-        "context_reference_success": context_success,
-        "context_reference_accuracy": round(context_success / len(context_turns), 4)
-        if context_turns
-        else 1,
+        "context_history_available_turns": context_history_available,
+        "context_reference_success": context_successes,
+        # None (N/A) when no turn required context; never a vacuous 100%.
+        "context_reference_accuracy": ratio(context_successes, len(context_turns)),
         "response_check_passes": sum(bool(turn["assessment"].get("passed")) for turn in all_turns),
-        "response_check_accuracy": round(
-            sum(bool(turn["assessment"].get("passed")) for turn in all_turns) / len(all_turns), 4
-        )
-        if all_turns
-        else 0,
+        "response_check_accuracy": ratio(
+            sum(bool(turn["assessment"].get("passed")) for turn in all_turns), len(all_turns)
+        ),
         "latency_ms": {
             "p50": percentile(latencies, 0.50),
             "p90": percentile(latencies, 0.90),
@@ -843,10 +861,12 @@ def main() -> int:
             for chat in report["chats"]
         ),
     }
+    report["acceptance"] = evaluate_acceptance(report["summary"], thresholds)
     report["completed_at"] = now()
     save_report(args.output, report)
     print(json.dumps(report["summary"], indent=2))
-    return 0 if report["summary"]["missing_turns"] == 0 else 1
+    print(json.dumps(report["acceptance"], indent=2))
+    return exit_code(report["acceptance"])
 
 
 if __name__ == "__main__":

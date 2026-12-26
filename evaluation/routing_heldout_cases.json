@@ -1,0 +1,11 @@
+[
+  {"id":"held-conv-01","prompt":"Help me write a gentle reminder to return borrowed library books.","expected":"conversation"},
+  {"id":"held-conv-02","prompt":"Give a neutral summary of why communities hold local festivals.","expected":"conversation"},
+  {"id":"held-conv-03","prompt":"Suggest three ways to welcome a new teammate joining remotely.","expected":"conversation"},
+  {"id":"held-stem-01","prompt":"Why does a straight straw look bent when placed in water?","expected":"stem"},
+  {"id":"held-stem-02","prompt":"What type of rock forms when lava cools quickly at Earth's surface?","expected":"stem"},
+  {"id":"held-stem-03","prompt":"How does the Moon's apparent shape change during its orbit around Earth?","expected":"stem"},
+  {"id":"held-code-01","prompt":"Write a Go function that removes duplicate strings from a slice.","expected":"coding"},
+  {"id":"held-code-02","prompt":"Create a JavaScript function that converts Celsius temperatures to Fahrenheit.","expected":"coding"},
+  {"id":"held-code-03","prompt":"Show a PostgreSQL query that lists customers with no orders.","expected":"coding"}
+]

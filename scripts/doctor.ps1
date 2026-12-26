@@ -15,7 +15,7 @@ Check-Tool "Git" "git" -Required
 Check-Tool "Python" "python" -Required
 Check-Tool "Node" "node" -Required
 Check-Tool "npm" "npm" -Required
-Check-Tool "uv" "uv"
+Check-Tool "uv" "uv" -Required
 Check-Tool "Ollama" "ollama" -Required
 try { Write-Host "INFO Python $(& python --version 2>&1)" } catch { }
 try { Write-Host "INFO Node $(& node --version 2>&1)" } catch { }

@@ -9,16 +9,18 @@ from app.context.schemas import ContextAnalysis, ContextIntelligenceSettings
 from app.context.service import ContextMemoryService
 from app.context.settings import ContextSettingsService
 from app.core.context_manager import ContextManager
-from app.core.errors import CodeMeshError, GenerationCancelled
+from app.core.errors import CodeMeshError, EmptyModelResponse
 from app.experts.registry import get_expert
-from app.models.gateway import ModelGateway
+from app.models.gateway import GenerationOptions, ModelGateway
 from app.models.lifecycle import ModelLifecycle
 from app.models.registry import ModelRegistry
+from app.models.think_filter import ThinkFilter
 from app.persistence.repository import ChatRepository
-from app.routing.schema import RouteResult
+from app.routing.schema import ExpertRoute, RouteResult
 from app.routing.service import RouterService
 from app.telemetry.system import system_snapshot
 from app.telemetry.timing import Stopwatch
+from app.validation.base import ValidationResult
 from app.validation.code import validate_python_response
 from app.validation.stem import validate_stem_response
 
@@ -47,13 +49,18 @@ class Orchestrator:
         self.context_intelligence = context_intelligence or ContextIntelligence(
             gateway, models, settings
         )
-        self.lifecycle = ModelLifecycle(gateway)
+        # The router stays resident; never unload it as a "previous specialist" even when the
+        # user assigns the same model to the router and a specialist.
+        self.lifecycle = ModelLifecycle(
+            gateway, protected_models=lambda: {self.models.get_model("router").model}
+        )
         self.context = ContextManager(
             repository,
             settings.context_turns,
             settings=settings,
             memory_service=self.context_memory,
         )
+        self._active_streams: set[str] = set()
         self._maintenance_tasks: dict[str, asyncio.Task[dict[str, object]]] = {}
         self._maintenance_locks: dict[str, asyncio.Lock] = {}
 
@@ -121,14 +128,14 @@ class Orchestrator:
             if batch is None:
                 break
             state = self.context_memory.get(session_id)
-            update, _, summary_model, _ = await self.context_intelligence.update_summary(
+            summary_update, _, summary_model, _ = await self.context_intelligence.update_summary(
                 state,
                 [f"{item.role}: {item.content}" for item in batch.messages],
                 batch.through_message_id,
             )
             self.context_memory.apply_summary_update(
                 session_id,
-                update,
+                summary_update,
                 through_message_id=batch.through_message_id,
                 router_model=summary_model,
             )
@@ -139,6 +146,56 @@ class Orchestrator:
 
     async def stream_chat(
         self, *, message: str, mode: str, session_id: str | None
+    ) -> AsyncIterator[dict[str, object]]:
+        """Run one chat turn, guaranteeing a session never has two answers in flight."""
+        claimed: list[str] = []
+        try:
+            async for event in self._run_chat(
+                message=message, mode=mode, session_id=session_id, claimed=claimed
+            ):
+                yield event
+        finally:
+            for claimed_id in claimed:
+                self._active_streams.discard(claimed_id)
+
+    async def _claim_session(self, session_id: str) -> bool:
+        """Claim the session for one in-flight answer; wait briefly for a winding-down one."""
+        deadline = asyncio.get_running_loop().time() + self.settings.session_busy_wait_seconds
+        while session_id in self._active_streams:
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(0.05)
+        self._active_streams.add(session_id)
+        return True
+
+    def _save_interrupted_answer(
+        self,
+        session_id: str,
+        parts: list[str],
+        route: RouteResult | None,
+        model: str | None,
+    ) -> None:
+        """Keep what the user already saw when generation is stopped or fails mid-stream, so the
+        stored conversation (and the next turn's context) matches the screen."""
+        text = "".join(parts).strip()
+        if not text or route is None:
+            return
+        try:
+            self.repository.add_message(
+                session_id,
+                role="assistant",
+                content=text,
+                route=route.expert.value,
+                model=model,
+                route_confidence=route.confidence,
+                route_latency_ms=route.latency_ms,
+                validation_status="interrupted",
+            )
+        except Exception:
+            logger.warning("interrupted_answer_not_saved session_id=%s", session_id, exc_info=True)
+
+    async def _run_chat(
+        self, *, message: str, mode: str, session_id: str | None, claimed: list[str]
     ) -> AsyncIterator[dict[str, object]]:
         if not message.strip():
             yield {
@@ -157,18 +214,40 @@ class Orchestrator:
             return
 
         session_id = self.ensure_session(session_id, mode)
+        if not await self._claim_session(session_id):
+            yield {
+                "type": "error",
+                "data": {
+                    "code": "SESSION_BUSY",
+                    "message": "This conversation is still answering. Wait for it or press Stop.",
+                },
+            }
+            return
+        claimed.append(session_id)
         stored_context_settings = self.context_settings.get()
         effective_context_settings = self.context_settings.effective(stored_context_settings)
         await self._wait_for_prior_maintenance(session_id)
         user_message = self.repository.add_message(session_id, role="user", content=message)
         total_timer = Stopwatch()
+        parts: list[str] = []
+        streaming_route: RouteResult | None = None
+        streaming_model: str | None = None
         try:
-            route = self.router.manual(mode) if mode != "auto" else await self.router.route(message)
+            if mode != "auto":
+                route = self.router.manual(mode)
+            else:
+                recent_for_router, previous_expert = self._router_context(
+                    session_id, user_message.id, effective_context_settings
+                )
+                route = await self.router.route(
+                    message, recent=recent_for_router, previous_expert=previous_expert
+                )
             analysis, context_latency, context_model, context_fallback = (
                 await self._analyze_context(
                     session_id,
                     message,
                     context_settings=effective_context_settings,
+                    current_message_id=user_message.id,
                 )
             )
             self.context_memory.record_analysis(session_id, analysis, context_model)
@@ -207,6 +286,7 @@ class Orchestrator:
                 message,
                 analysis,
                 context_settings=effective_context_settings,
+                current_message_id=user_message.id,
             )
             context_state_snapshot = self.context_memory.get(session_id)
             prompt_messages = context_package.to_messages(expert.system_prompt)
@@ -217,6 +297,7 @@ class Orchestrator:
                 "router_model": context_model,
                 "specialist_model": expert_model.model,
                 "recent_message_count": len(context_package.recent_messages),
+                "recalled_message_count": len(context_package.recalled_messages),
                 "recent_message_roles": [
                     item["role"] for item in context_package.recent_messages
                 ],
@@ -238,17 +319,44 @@ class Orchestrator:
             }
             yield {"type": "status", "data": {"state": "generating"}}
             generation_timer = Stopwatch()
-            parts: list[str] = []
+            streaming_route, streaming_model = route, expert_model.model
+            think = ThinkFilter()
             async for chunk in self.gateway.stream(
-                model=expert_model.model, messages=prompt_messages
+                model=expert_model.model,
+                messages=prompt_messages,
+                options=self._generation_options(expert.temperature),
             ):
-                if chunk.text:
-                    parts.append(chunk.text)
-                    yield {"type": "token", "data": {"text": chunk.text}}
+                visible = think.feed(chunk.text) if chunk.text else ""
+                if visible:
+                    parts.append(visible)
+                    yield {"type": "token", "data": {"text": visible}}
                 if chunk.done:
                     break
+            trailing = think.flush()
+            if trailing:
+                parts.append(trailing)
+                yield {"type": "token", "data": {"text": trailing}}
             answer = "".join(parts).strip()
+            if not answer:
+                raise EmptyModelResponse(
+                    "The model returned an empty response. Try again or choose another specialist."
+                )
             validation = self._validate(route, message, answer)
+            if validation.status == "invalid" and self.settings.auto_repair_enabled:
+                yield {"type": "status", "data": {"state": "repairing"}}
+                repaired = await self._repair_answer(
+                    expert_model.model, expert.temperature, prompt_messages, answer, validation
+                )
+                if repaired:
+                    revalidated = self._validate(route, message, repaired)
+                    if revalidated.status != "invalid":
+                        answer = repaired
+                        validation = ValidationResult(
+                            revalidated.kind,
+                            revalidated.status,
+                            f"{revalidated.detail} (fixed automatically after a failed check)",
+                        )
+                        yield {"type": "replace", "data": {"text": answer}}
             generation_latency = generation_timer.elapsed_ms()
             assistant_message = self.repository.add_message(
                 session_id,
@@ -261,6 +369,9 @@ class Orchestrator:
                 generation_latency_ms=generation_latency,
                 validation_status=validation.status,
             )
+            # The final answer is now stored: a later failure or disconnect (for example while
+            # the closing events are sent) must not save the same text again as "interrupted".
+            parts.clear()
             maintenance_run = self.repository.create_maintenance_run(
                 session_id,
                 user_message_id=user_message.id,
@@ -340,14 +451,19 @@ class Orchestrator:
                     "metrics": metrics,
                 },
             }
-        except asyncio.CancelledError as exc:
+        except asyncio.CancelledError:
+            # Preserve asyncio cancellation semantics (client disconnect / Stop) instead of
+            # converting it into an application error that would be swallowed as a failure.
             logger.info("generation_cancelled session_id=%s", session_id)
-            raise GenerationCancelled("Generation stopped.") from exc
+            self._save_interrupted_answer(session_id, parts, streaming_route, streaming_model)
+            raise
         except CodeMeshError as exc:
             logger.warning("request_failed code=%s", exc.code)
+            self._save_interrupted_answer(session_id, parts, streaming_route, streaming_model)
             yield {"type": "error", "data": {"code": exc.code, "message": str(exc)}}
         except Exception:
             logger.exception("request_failed code=INTERNAL_ERROR")
+            self._save_interrupted_answer(session_id, parts, streaming_route, streaming_model)
             yield {
                 "type": "error",
                 "data": {
@@ -362,6 +478,7 @@ class Orchestrator:
         message: str,
         *,
         context_settings: ContextIntelligenceSettings,
+        current_message_id: int | None = None,
     ) -> tuple[ContextAnalysis, float, str, bool]:
         state = self.context_memory.get(session_id)
         router_model = self.models.get_model("router").model
@@ -384,7 +501,15 @@ class Orchestrator:
                     session_id, min(self.settings.context_turns * 2, 6)
                 )
             ]
-        if (
+        window = min(self.settings.context_turns * 2, 6)
+        if current_message_id is not None and context_settings.recent_context_enabled:
+            # Exact identity: drop the just-saved current prompt, not an earlier identical one.
+            recent = [
+                {"role": item.role, "content": item.content}
+                for item in self.repository.recent_messages(session_id, window + 1)
+                if item.id != current_message_id
+            ][-window:]
+        elif (
             recent
             and recent[-1]["role"] == "user"
             and recent[-1]["content"].strip() == message.strip()
@@ -578,7 +703,7 @@ class Orchestrator:
         if batch is not None:
             try:
                 state = self.context_memory.get(session_id)
-                update, summary_latency, model, fallback = (
+                summary_update, summary_latency, model, fallback = (
                     await self.context_intelligence.update_summary(
                         state,
                         [f"{item.role}: {item.content}" for item in batch.messages],
@@ -588,7 +713,7 @@ class Orchestrator:
                 summary_model = model
                 self.context_memory.apply_summary_update(
                     session_id,
-                    update,
+                    summary_update,
                     through_message_id=batch.through_message_id,
                     router_model=model,
                 )
@@ -605,14 +730,92 @@ class Orchestrator:
             "summary_model": summary_model,
         }
 
+    def _router_context(
+        self,
+        session_id: str,
+        current_message_id: int,
+        context_settings: ContextIntelligenceSettings,
+    ) -> tuple[list[dict[str, str]] | None, ExpertRoute | None]:
+        """Recent turns and the previous specialist, so follow-ups route to the right expert."""
+        if not (
+            context_settings.shared_context_enabled and context_settings.recent_context_enabled
+        ):
+            return None, None
+        rows = [
+            item
+            for item in self.repository.recent_messages(session_id, 5)
+            if item.id != current_message_id
+        ][-4:]
+        if not rows:
+            return None, None
+        previous: ExpertRoute | None = None
+        for item in reversed(rows):
+            if item.role == "assistant" and item.route:
+                try:
+                    previous = ExpertRoute(item.route)
+                except ValueError:
+                    previous = None
+                break
+        return [{"role": item.role, "content": item.content} for item in rows], previous
+
+    def _generation_options(self, temperature: float) -> GenerationOptions:
+        return GenerationOptions(
+            temperature=temperature,
+            num_ctx=self.settings.specialist_num_ctx,
+            num_predict=self.settings.max_new_tokens,
+        )
+
+    async def _repair_answer(
+        self,
+        model: str,
+        temperature: float,
+        prompt_messages: list[dict[str, str]],
+        answer: str,
+        validation: ValidationResult,
+    ) -> str | None:
+        """One bounded retry: show the specialist its own failed answer and the check result.
+
+        Returns the corrected answer, or None when the retry fails or produces nothing.
+        """
+        messages = [
+            *prompt_messages,
+            {"role": "assistant", "content": answer},
+            {
+                "role": "user",
+                "content": (
+                    f"Your previous answer failed an automatic check: {validation.detail} "
+                    "Reply with the complete corrected answer, keeping the same format, and "
+                    "put the full corrected code in a single fenced block."
+                ),
+            },
+        ]
+        think = ThinkFilter()
+        parts: list[str] = []
+        try:
+            async for chunk in self.gateway.stream(
+                model=model,
+                messages=messages,
+                options=self._generation_options(min(temperature, 0.1)),
+            ):
+                if chunk.text:
+                    parts.append(think.feed(chunk.text))
+                if chunk.done:
+                    break
+            parts.append(think.flush())
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.info("answer_repair_failed", exc_info=True)
+            return None
+        repaired = "".join(parts).strip()
+        return repaired or None
+
     @staticmethod
     def _validate(route: RouteResult, prompt: str, answer: str):
         if route.expert.value == "coding":
             return validate_python_response(answer)
         if route.expert.value == "stem":
             return validate_stem_response(prompt, answer)
-        from app.validation.base import ValidationResult
-
         return ValidationResult("none", "not_applicable", "No deterministic validator configured.")
 
     async def chat(self, *, message: str, mode: str, session_id: str | None) -> dict[str, object]:

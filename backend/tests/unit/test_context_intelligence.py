@@ -1,3 +1,5 @@
+import pytest
+
 from app.config import Settings
 from app.context.intelligence import ContextIntelligence
 from app.context.schemas import MemoryUpdate, SessionContextState, SummaryUpdate
@@ -28,7 +30,7 @@ class IntelligenceGateway:
         self.calls.append((model, messages[-1]["content"]))
         return GenerationResult(self.outputs.pop(0), model)
 
-    async def stream(self, *, model: str, messages: list[dict[str, str]]):
+    async def stream(self, *, model: str, messages: list[dict[str, str]], **_options):
         yield StreamChunk(done=True)
 
     async def health(self):
@@ -178,3 +180,38 @@ async def test_deterministic_reference_detector_catches_artifact_references() ->
     assert analysis.reference_detected is True
     assert analysis.requires_history is True
     assert analysis.recent_turns_needed == 6
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Now explain that.",
+        "Do it again.",
+        "Make it faster",
+        "Modify the earlier function to raise ValueError.",
+        "What did we decide about the database?",
+        "Go back to the calculator and continue.",
+        "Use the same approach as above.",
+    ],
+)
+def test_reference_detection_catches_real_followups(message: str) -> None:
+    from app.context.intelligence import _has_context_reference
+
+    assert _has_context_reference(message) is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "What is the capital of France?",
+        "I think that Python is a great first language for people who are new to programming.",
+        "Write a function that checks whether this string is a palindrome ignoring case.",
+        "Explain how it feels to learn a new language as an adult, in three paragraphs.",
+        "Review this:\n```python\ndef f(x):\n    return x\n```",
+        "Before you answer, list three facts about Mars.",
+    ],
+)
+def test_reference_detection_ignores_pronouns_in_standalone_requests(message: str) -> None:
+    from app.context.intelligence import _has_context_reference
+
+    assert _has_context_reference(message) is False

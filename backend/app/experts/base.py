@@ -9,4 +9,6 @@ class ExpertDefinition:
     system_prompt: str
     context_char_limit: int
     validator: str | None = None
+    # Lower for precision-sensitive experts (code, math); higher for open conversation.
+    temperature: float = 0.55
 

@@ -33,6 +33,7 @@ interface BuildOptions {
   filters: Record<GraphFilter, boolean>;
   showSuperseded: boolean;
   search: string;
+  matchesOnly?: boolean;
 }
 
 const palette = {
@@ -53,6 +54,7 @@ export function buildContextGraph(data: ContextMeshData, options: BuildOptions):
   const addNode = (node: MeshNode, filter: GraphFilter) => {
     if (!options.filters[filter]) return;
     const matches = !query || nodeSearchText(node).includes(query);
+    if (query && options.matchesOnly && !matches) return;
     nodes.push({ ...node, data: { ...node.data, searchMatch: Boolean(query && matches) } });
     visible.add(node.id);
   };
@@ -189,7 +191,7 @@ export function buildContextGraph(data: ContextMeshData, options: BuildOptions):
   addEdge(memoryRoot, "table-session_context", "stored in");
   addEdge(packageId, "table-context_runs", "stored in");
 
-  return { nodes, edges };
+  return { nodes: layoutNodes(nodes), edges };
 }
 
 function createMessageNodes(data: ContextMeshData, options: BuildOptions, addNode: (node: MeshNode, filter: GraphFilter) => void): string[] {
@@ -294,32 +296,59 @@ function card(id: string, eyebrow: string, title: string, detail: string, accent
   return {
     id,
     type: "mesh",
-    position: positionFor(id),
+    position: { x: 0, y: 0 }, // assigned by layoutNodes() once the visible node set is known
     data: { kind: id.split("-")[0], eyebrow, title, detail, accent, active, preview: `${eyebrow} · ${title}\n${detail}`, inspector },
   };
 }
 
-function positionFor(id: string): { x: number; y: number } {
-  if (id === "session") return { x: 30, y: 250 };
-  if (id === "router") return { x: 300, y: 70 };
-  if (id === "raw-history") return { x: 300, y: 260 };
-  if (id === "memory-root") return { x: 300, y: 520 };
-  if (id === "summary") return { x: 620, y: 40 };
-  if (id === "recent-context") return { x: 620, y: 270 };
-  if (id.startsWith("message")) return { x: 620, y: 420 + (numericTail(id) % 7) * 90 };
-  if (id.startsWith("memory-group")) return { x: 620, y: 520 + (numericTail(id) % 5) * 110 };
-  if (id.startsWith("memory-") || id === "current-goal" || id.startsWith("topic-")) return { x: 950, y: 120 + (numericTail(id) % 10) * 95 };
+/** Rendered card size used for layout and overlap checks (see `.mesh-node`; long text is clamped to ~150px). */
+export const NODE_WIDTH = 206;
+export const NODE_HEIGHT = 150;
+const ROW_PITCH = NODE_HEIGHT + 10;
+
+const FIXED_POSITIONS: Record<string, { x: number; y: number }> = {
+  session: { x: 30, y: 250 },
+  router: { x: 300, y: 70 },
+  "raw-history": { x: 300, y: 260 },
+  "memory-root": { x: 300, y: 520 },
+  summary: { x: 620, y: 40 },
+  "recent-context": { x: 620, y: 270 },
+  database: { x: 1250, y: 650 },
+};
+
+type Column = { x: number; startY: number };
+const MESSAGE_COLUMN: Column = { x: 620, startY: 450 };
+const MEMORY_COLUMN: Column = { x: 950, startY: 40 };
+const TABLE_COLUMN: Column = { x: 1550, startY: 600 };
+
+function fixedPosition(id: string): { x: number; y: number } | null {
+  if (id in FIXED_POSITIONS) return FIXED_POSITIONS[id]!;
   if (id.startsWith("context-package")) return { x: 1250, y: 260 };
   if (id.startsWith("expert-")) return { x: 1550, y: 260 };
   if (id.startsWith("model-")) return { x: 1830, y: 260 };
-  if (id === "database") return { x: 1250, y: 650 };
-  if (id.startsWith("table-")) return { x: 1550, y: 570 + (numericTail(id) % 5) * 90 };
-  return { x: 950, y: 650 };
+  return null;
 }
 
-function numericTail(value: string): number {
-  const parsed = Number(value.match(/(\d+)$/)?.[1] ?? 0);
-  return Number.isFinite(parsed) ? parsed : value.length;
+function columnFor(id: string): Column {
+  if (id.startsWith("message")) return MESSAGE_COLUMN;
+  if (id.startsWith("table-")) return TABLE_COLUMN;
+  return MEMORY_COLUMN; // memory groups/items, goal, topics and superseded history
+}
+
+/**
+ * Deterministic collision-free layout: well-known nodes keep fixed anchors, while variable-length
+ * groups (messages, memory, tables) stack by stable position within their own column.
+ */
+function layoutNodes(nodes: MeshNode[]): MeshNode[] {
+  const rows = new Map<Column, number>();
+  return nodes.map((node) => {
+    const anchored = fixedPosition(node.id);
+    if (anchored) return { ...node, position: anchored };
+    const column = columnFor(node.id);
+    const row = rows.get(column) ?? 0;
+    rows.set(column, row + 1);
+    return { ...node, position: { x: column.x, y: column.startY + row * ROW_PITCH } };
+  });
 }
 
 function nodeSearchText(node: MeshNode): string {

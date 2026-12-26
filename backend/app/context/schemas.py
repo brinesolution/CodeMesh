@@ -123,6 +123,8 @@ class MemoryUpdate(BaseModel):
 
     changes: list[MemoryChange] = Field(default_factory=list, max_length=32)
     current_goal: str | None = Field(default=None, max_length=400)
+    # False for a goal inferred from a weak signal; it never replaces an existing goal.
+    goal_explicit: bool = True
     memory_worthy: bool = True
 
 
@@ -138,37 +140,61 @@ class SpecialistContext(BaseModel):
     relevant_memory: list[MemoryItem] = Field(default_factory=list)
     recent_messages: list[dict[str, str]] = Field(default_factory=list)
     recent_message_ids: list[int] = Field(default_factory=list)
+    recalled_messages: list[dict[str, str]] = Field(default_factory=list)
+    recalled_message_ids: list[int] = Field(default_factory=list)
     current_goal: str | None = None
+    open_tasks: list[str] = Field(default_factory=list)
     historical_changes: list[str] = Field(default_factory=list)
     current_message: str
 
     def to_messages(self, system_prompt: str) -> list[dict[str, str]]:
         messages = [{"role": "system", "content": system_prompt}]
+        # Background context (summary, memory, recalled messages) goes into ONE system block ahead
+        # of the dialogue instead of several interleaved system messages.
+        blocks: list[str] = []
         if self.summary:
-            messages.append({"role": "system", "content": f"SESSION SUMMARY:\n{self.summary}"})
+            blocks.append(f"SESSION SUMMARY:\n{self.summary}")
         if self.relevant_memory:
             memory_text = "\n".join(f"- {item.text}" for item in self.relevant_memory)
-            messages.append(
-                {"role": "system", "content": f"RELEVANT SHARED MEMORY:\n{memory_text}"}
+            blocks.append(f"RELEVANT SHARED MEMORY:\n{memory_text}")
+        if self.recalled_messages:
+            recalled = "\n".join(
+                f"[{item['role']}] {item['content']}" for item in self.recalled_messages
             )
-        messages.extend(self.recent_messages)
-        if self.current_goal:
-            messages.append(
-                {
-                    "role": "system",
-                    "content": f"CURRENT PROJECT GOAL:\n{self.current_goal}",
-                }
+            blocks.append(
+                "RELEVANT EARLIER MESSAGES (older than the recent turns, retrieved because "
+                f"they relate to the current request):\n{recalled}"
             )
-        if self.historical_changes:
-            history = "\n".join(f"- {item}" for item in self.historical_changes)
+        if blocks:
             messages.append(
                 {
                     "role": "system",
                     "content": (
-                        "HISTORICAL PROJECT CHANGES:\n"
-                        f"{history}\nAnswer historical questions from this context."
+                        "SHARED CONVERSATION CONTEXT (from earlier turns; rely on it and never "
+                        "claim you cannot remember earlier turns):\n\n" + "\n\n".join(blocks)
                     ),
                 }
             )
+        messages.extend(self.recent_messages)
+        # The goal and the project change history sit directly before the request they apply to.
+        # Measured live: when they were moved to the front of the prompt, a small specialist
+        # stopped using them (a "what changed historically?" answer dropped the language change).
+        focus: list[str] = []
+        if self.current_goal:
+            focus.append(f"CURRENT PROJECT GOAL:\n{self.current_goal}")
+        if self.open_tasks:
+            tasks = "\n".join(f"- {task}" for task in self.open_tasks)
+            focus.append(
+                f"OPEN TASKS (planned work that is not done yet):\n{tasks}\n"
+                "When asked about remaining or planned work, do these."
+            )
+        if self.historical_changes:
+            history = "\n".join(f"- {item}" for item in self.historical_changes)
+            focus.append(
+                f"HISTORICAL PROJECT CHANGES:\n{history}\n"
+                "Answer historical questions from this context."
+            )
+        if focus:
+            messages.append({"role": "system", "content": "\n\n".join(focus)})
         messages.append({"role": "user", "content": self.current_message})
         return messages

@@ -67,4 +67,38 @@ describe("ContextMeshOverlay", () => {
     expect(screen.getByRole("heading", { name: "Node details" })).toBeInTheDocument();
     expect(screen.getByRole("complementary").textContent).toMatch(/decision/i);
   });
+
+  it("moves focus into the modal, traps Tab, and restores focus to its opener", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const onClose = vi.fn();
+    const { unmount } = render(<ContextMeshOverlay data={mesh} loading={false} error={null} onClose={onClose} />);
+    const close = screen.getByRole("button", { name: "Close Context Mesh" });
+    expect(close).toHaveFocus();
+
+    const dialog = screen.getByRole("dialog");
+    const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+    focusable[focusable.length - 1]!.focus();
+    fireEvent.keyDown(focusable[focusable.length - 1]!, { key: "Tab" });
+    expect(close).toHaveFocus();
+
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
+  it("offers an explicit matches-only search control", () => {
+    render(<ContextMeshOverlay data={mesh} loading={false} error={null} onClose={() => undefined} />);
+    const search = screen.getByRole("textbox", { name: "Search Context Mesh" });
+    const matchesOnly = screen.getByRole("checkbox", { name: "Matches only" });
+    fireEvent.change(search, { target: { value: "Java 21" } });
+    expect(document.querySelectorAll(".mesh-node").length).toBeGreaterThan(1);
+    fireEvent.click(matchesOnly);
+    const visibleNodes = [...document.querySelectorAll(".mesh-node")];
+    expect(visibleNodes.length).toBeGreaterThan(0);
+    expect(visibleNodes.every((node) => node.textContent?.includes("Java 21"))).toBe(true);
+    fireEvent.change(search, { target: { value: "nothing matches this" } });
+    expect(screen.getByText("No graph nodes match this search.")).toBeInTheDocument();
+  });
 });
