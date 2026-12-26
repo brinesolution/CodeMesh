@@ -1,21 +1,41 @@
-| Area | Command/check | Status |
+# Test matrix
+
+Results from 2026-12-26 unless a row says otherwise. Offline checks need no Ollama. Live checks need a running CodeMesh with the four default models.
+
+## Offline
+
+| Area | Command | Result |
 |---|---|---|
-| Backend unit/integration/failure | `.\scripts\test.ps1` | passing: 190 passed, 5 live deselected, MyPy clean (runs backend, evaluation, and frontend stages and fails on any nonzero exit) |
-| Backend lint | `uv run ruff check app tests` | passing |
-| Frontend typecheck/build | `npm run typecheck; npm run build` | passing |
-| Frontend tests | `npm test` | passing: 50 tests in 17 files (includes graph layout overlap, Context Mesh request ownership, telemetry drawer keyboard, and bootstrap failure recovery) |
-| Model configuration | `/api/v1/models`; Models tab; assignment and reset flow | passing: 14 live Ollama models discovered; all four role selectors updated; defaults restored to exact assignments |
-| Live models | `scripts/verify-models.ps1`; `uv run pytest -m live -q` | passing: 4 installed, 5 live tests |
-| Classroom prompts | `docs/DEMO.md` prompts through `/api/v1/chat` | passing: 6/6, exact specialist models (Conversation 2/2, STEM 2/2, Coding 2/2) |
-| Routing | `python evaluation/run_routing_eval.py --api http://127.0.0.1:8000 --dataset evaluation/routing_cases.json --output evaluation/reports/routing_default.json`; run separately with `routing_heldout_cases.json` | Live evaluation; reports primary-route accuracy on non-fallback cases, final accuracy across all cases, and fallback rate. Held-out dataset is disjoint and never combined automatically. |
-| Performance | `python evaluation/run_latency_eval.py --api http://127.0.0.1:8000 --warmup 1 --rounds 5 --output evaluation/reports/latency.json` | Live evaluation; one excluded warm-up round and five measured rounds per specialist; measured sample counts and nearest-rank p50/p90 exclude warm-ups. |
-| Evaluation offline checks | `uv run pytest evaluation -q`; `uv run ruff check evaluation` | passing: 42 tests. Covers semantic helpers, strict baseline/candidate validation with N/A ratios, benchmark acceptance gates and exit codes, latency sampling/percentiles, route/fallback metrics, and held-out set disjointness. Runs in CI. |
-| Script safety | `.\scripts\selftest.ps1` | passing offline: reused-PID records are left untouched, matching records are stopped, native failures propagate. Runs on Windows in CI. |
-| Context report comparison | Generate baseline and candidate with `evaluation/run_five_chat_postfix.py --output <report.json>`, then `python evaluation/compare_context_reliability.py --baseline <baseline.json> --candidate <candidate.json> --output <comparison.json>` | Explicit inputs required; clean-clone steps and report portability are documented in `evaluation/README.md`. |
-| Browser | Playwright fixed-shell checks at 1920x1080, 1366x768, 1024x768, and 390x844 | passing; independent sidebar/message scroll, fixed footer/header/composer, mobile drawer, live stream/Stop, telemetry, Models panel, Auto new chat, and console errors 0 verified |
-| Context and memory | `uv run python evaluation/run_context_stress.py --session-id <real-ui-session>` | passing (re-verified 2026-11-22 on the new ranking/recall code via API-driven session): 12/12 checks, including durable goal, updated gravity, five open test tasks, historical answer, and final JUnit implementation |
-| Long conversation and recovery | 40-turn bounded unit test; 30-turn live session; backend restart; rebuild endpoint | passing: raw messages preserved, summary boundary persisted, context survived restart, rebuild rederived context |
-| Router model switch | live `PUT /api/v1/models/router`, Auto chat, restore defaults | passing: route and context tasks both used the assigned `qwen3:1.7b`; defaults restored to `qwen3:0.6b` |
-| Context Mesh privacy | backend projection test + frontend Context view test | passing: system prompts are excluded; projection remains session-scoped, bounded, and read-only |
-| Dependency/security review | `npm audit --audit-level=moderate`; `npm ci --dry-run --ignore-scripts`; `uv lock --check` | passing: 0 npm vulnerabilities, locked installs valid |
-| Repository hygiene | `git check-ignore`, tracked-file/path scan, secret/history review | passing: local data/artifacts excluded; no credential values found |
+| Everything below in one run | `.\scripts\test.ps1` | passed |
+| Backend lint and types | `uv run ruff check app tests`; `uv run mypy app` (in `backend`) | passed, 70 files |
+| Backend tests | `uv run pytest -q` (in `backend`) | 582 passed, 5 live tests left out |
+| Evaluation helpers | `uv run pytest evaluation -q`; `uv run ruff check evaluation` | 46 passed |
+| Frontend | `npm run typecheck`; `npm test`; `npm run build` (in `frontend`) | 132 tests in 24 files passed, build passed |
+| Script safety | `.\scripts\selftest.ps1` | passed: a reused process number is left alone, failed installs and servers that end are reported |
+| Dependencies | `npm audit`; `npm ci --dry-run --ignore-scripts`; `uv lock --check` | 0 npm vulnerabilities, lock files valid |
+
+## Live
+
+| Area | Command | Result |
+|---|---|---|
+| Models | `uv run pytest -m live -q` (in `backend`) | 5 passed |
+| Demo prompts | the six prompts in `DEMO.md` | 6 of 6 answered by the right expert |
+| Routing, single questions | `evaluation/run_routing_eval.py` with each dataset | 60 of 73 held-out, 109 of 120 tuned |
+| Routing inside a chat | the same with `routing_inchat_cases.json` | 33 of 40 held-out |
+| Five chats, 75 turns | `evaluation/run_five_chat_postfix.py` | accepted: 75 turns completed without an error, 69 routes, 68 answer checks, 58 of 63 turns that needed earlier messages, all final checks. Typical turn 5.6 s, 90% under 12.5 s (September: 12.6 s and 22.2 s) |
+| Long chat, 20 turns | prompts from `context_stress_cases.json` typed into the page, then `evaluation/run_context_stress.py --session-id <id>` | 12 of 12 checks |
+| RAM during the five chats | sampled every 5 s on 16 GB | never below 1.9 GB free (0.3 GB before idle models were unloaded) |
+| Prompt size | Ollama log after 9,419 requests | no prompt was cut off; the longest had 4,975 of 8,192 tokens |
+| Browser smoke test | `.\scripts\browser-smoke.ps1` | passed |
+| Launch and stop | `.\scripts\dev.ps1`, then `.\scripts\stop.ps1` | passed: both servers answered, all processes ended, stored chats unchanged |
+| Browser, whole flow | Chrome, 22 steps: themes, starter prompt, choosing an expert, notes, map, search, deleting a chat | passed, no console errors |
+| Browser, layouts | screenshots at 1440, 820 and 390 pixels wide in both themes; Ollama off, backend off, and a missing model simulated in the page | no console errors; a sample of the screenshots was checked by eye and looked right |
+| Latency per expert | `evaluation/run_latency_eval.py --warmup 1 --rounds 5` | not repeated since September; the five-chat run above has newer times |
+
+How to compare two reports is described in `evaluation/README.md`.
+
+## Not covered
+
+- Browsers other than Chrome, and screen readers.
+- Computers without an NVIDIA GPU, and macOS or Linux.
+- Chats longer than 40 messages with live models. Longer ones are covered by offline tests only.

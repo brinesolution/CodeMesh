@@ -4,5 +4,5 @@ Purpose: componentized chat shell, typed API client, stream parser, and design t
 
 Entry points: `main.tsx`, `App.tsx`.
 
-Tests: `api/stream.test.ts` and browser verification.
+Tests sit next to the file they cover (`*.test.ts`, `*.test.tsx`).
 

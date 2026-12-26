@@ -1,20 +1,24 @@
 # Security review
 
-Review date: 2026-09-21. Scope: tracked CodeMesh source, configuration, Git history, dependency locks, and the local release tree.
+Review date: 2026-12-26. It replaces the review of 2026-09-21. Scope: the CodeMesh source, its dependencies, and the local release. CodeMesh is meant to run on one computer for the person using it.
 
 ## Results
 
-- Secret scan: pass. No credential values, private keys, bearer tokens, or real environment files were found in the release tree or reviewed history. `.env.example` contains local placeholders only.
-- Dependency scan: pass. `npm audit --audit-level=moderate` and the production-only audit both report zero vulnerabilities. `npm ci --dry-run --ignore-scripts` and `uv lock --check` pass.
-- CORS: pass for local v1. `backend/app/main.py:51-55` allows only the two loopback frontend origins and disables credentials.
-- Context Mesh: pass. `backend/app/api/routes/context_mesh.py:8-13` serves a typed, session-scoped projection; `backend/app/context_mesh/service.py:32-373` bounds content and maps selected read-only rows. Internal specialist prompts are excluded from the public schema and UI.
-- Markdown rendering: pass for the current content path. `frontend/src/components/markdown/MarkdownRenderer.tsx:58-65` skips raw HTML and uses `noreferrer noopener` for new-tab links.
+| Area | Result |
+|---|---|
+| Who can call the API | The API has no login. It answers only requests addressed to this computer (`Host` header) and accepts changes only from the CodeMesh page or a local program (`Origin` header). Before 2026-12-26 it accepted any host, so a website could have used DNS rebinding to read chats. See `backend/app/core/local_access.py`; the lists are `CODEMESH_ALLOWED_HOSTS` and `CODEMESH_ALLOWED_ORIGINS`. |
+| Network exposure | The scripts bind both servers to `127.0.0.1`. |
+| CORS | Only the configured page addresses are allowed, without credentials. |
+| What answers can do in the page | Raw HTML is dropped, links open with `noreferrer noopener`, and remote images are shown as links, so an answer cannot make the browser contact another server by itself. |
+| Context Mesh | Shows one chat at a time from bounded, typed data. Specialist instructions, hidden reasoning, SQL, and file paths are never returned. Notes are changed only through the validated memory endpoints. |
+| Dependencies | `npm audit` reports 0 vulnerabilities (2026-12-26). KaTeX is overridden to 0.19 because `rehype-katex` still asks for a version with open advisories. |
+| Stopping programs | `stop.ps1` checks a recorded process's start time, so a reused process number never stops an unrelated program. Covered by `scripts/selftest.ps1`. |
+| Secrets | The 2026-09-21 scan found no credentials in the source or its history. It was not repeated for the whole history. `.env` files and databases are ignored by Git. |
 
-## Known local-scope limitations
+## Known limits
 
-1. **Low — local API has no authentication.** This is intentional for the offline desktop workflow and the launch scripts bind services to `127.0.0.1`. Do not expose the API beyond the local machine without adding authentication, host validation, TLS, request limits, and a deployment-specific CORS policy.
-2. **Informational — response security headers are not defined in this repository.** The Vite development server is local-only. A future public/static deployment should provide CSP, clickjacking protection, `nosniff`, referrer, and permissions headers at the serving edge.
+1. **Any program on this computer can use the API.** This is accepted for a single-user local app. Do not expose the API to a network without adding a login, TLS, and request limits.
+2. **Chats are stored unencrypted** in `backend/data/codemesh.db`. Anyone who can read the files of this Windows account can read them.
+3. **No security response headers are set.** That is fine for the local development server. A public deployment needs CSP, clickjacking protection, `nosniff`, and a referrer policy at the serving edge.
 
-Update 2026-11-22: `stop.ps1` now verifies a recorded process's start time before enumerating or stopping it, so a reused PID cannot cause an unrelated process tree to be terminated (covered by `scripts/selftest.ps1`). The review above otherwise reflects the 2026-09-21 tree; the new session-history and theme features add no network surface beyond a bounded, read-only history query.
-
-No critical or high-severity application finding remains for the local v1 scope. This review does not authorize or implement cloud deployment.
+This review does not cover cloud deployment.

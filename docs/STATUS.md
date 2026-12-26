@@ -1,8 +1,46 @@
 # Status
 
-Current phase: Phases 1–10, Context Mesh/release hardening, and the Phase 15 controlled stress-testing pass are complete. Local v1 remains the working deliverable; Docker/AWS deployment is intentionally not started.
+Last verified: 2026-12-26 on Windows 11, 16 GB RAM, RTX 4070 Laptop (8 GB), with the four default models.
 
-Last verified: 2026-11-22 (reliability pass; see below). Earlier live-model and browser evidence dates from 2026-09-22. The local stack includes FastAPI/Ollama routing, runtime model assignments, SQLite sessions, Router-driven context intelligence, rolling summaries, bounded structured memory, historical context, raw-history rebuild, streaming, validation, telemetry, fixed responsive chat layout, KaTeX rendering, and Context Mesh.
+CodeMesh works as a local, single-user app: chat with automatic choice of expert, memory you can see and change, Context Mesh, model selection, and light and dark themes. Docker and AWS deployment has not been started.
+
+## Results of the last full check
+
+| Check | Result |
+|---|---|
+| Offline suite (`scripts/test.ps1`) | passed: 582 backend, 46 evaluation, and 132 frontend tests, plus lint, types, and build |
+| Live 20-turn chat through the page | 12 of 12 checks |
+| Live five-chat benchmark | accepted: 75 of 75 turns completed, 69 routes and 68 answers as expected |
+| Typical answer time in that benchmark | 5.6 s (12.6 s in September) |
+| Browser flow in Chrome, light and dark | passed, no console errors |
+| `npm audit` | 0 vulnerabilities |
+
+`TEST_MATRIX.md` lists every check with its command.
+
+## What changed on 2026-12-26
+
+- **Answers:** Regenerate answers the prompt on screen. Correct maths is no longer marked wrong and replaced. Answers that were cut off say so and can be continued.
+- **Memory:** only what the user states is kept, in the user's words. Notes can be added, corrected, and forgotten. A failed model call or rebuild never erases the summary or the notes.
+- **Routing:** single words no longer overrule the router, its confidence comes from token probability, and earlier messages are shown to it only for follow-ups.
+- **Speed:** hidden thinking is off, no model call runs before the answer except routing, specialists stay loaded, and the page redraws only what changed.
+- **Limits:** prompts are sized to the model's window. Idle models are unloaded when RAM runs short.
+- **Safety:** the API refuses other hosts and other websites.
+- **Design:** new light and dark themes, a new layout, and a readable Context Mesh map.
+- **Scripts:** setup and launch report failures instead of claiming success.
+
+`DECISIONS.md` gives the reasons and the measurements.
+
+## Known limits
+
+- The default router (`qwen3:0.6b`) still picks the wrong expert for about one new question in six. Choosing the expert below the text box always works. `qwen3:1.7b` as router was not clearly better with the current prompt (about 61 of 73 held-out prompts against 60).
+- Rolling summaries written by the small router model are of modest quality. Notes are more reliable, because they are the user's own sentences.
+- The first load of a model from disk can take up to a minute after the computer starts.
+- There is no migration framework. A change to an existing table needs a migration plan first.
+- Titles of chats created before 2026-12-26 may end in the middle of a word.
+
+## Earlier passes
+
+The text below was written at the time and is kept as a record. Numbers, names, and limits in it may no longer hold.
 
 Final verification: 87 fast backend tests passed (live tests are run separately), 42 offline evaluation tests passed, backend and evaluation Ruff passed, frontend typecheck/build passed, and 48 frontend tests passed (`scripts/test.ps1` exit 0). Formal routing scored 120/120 (100.00%); the five-chat postfix pass completed 75/75 turns with 75/75 routes, 63/63 context-reference checks, zero errors, and all five final checks. The six classroom prompts passed 6/6 with exact specialist models. Browser checks covered 1920×1080, 1366×768, 1024×768, and 390×844 with fixed-shell scroll independence, Auto new-chat default, streaming Stop visibility, model configuration, mobile drawer, and zero console errors.
 
@@ -27,7 +65,3 @@ Router model comparison (live, same 129 prompts, same prompt and guardrails): qw
 Memory/context/real-time pass (2026-11-22): context sections have budget caps so a long summary cannot starve recent turns; memory is ranked by relevance, category, topic, and recency instead of taken in insertion order; older relevant messages are recalled beyond the recent window; oversized messages are shortened in the middle; roles are normalized to alternating turns; a session accepts one in-flight answer at a time (`SESSION_BUSY`, with a short grace for Stop-then-Resend); interrupted answers are persisted; and the stream emits heartbeats. Covered by offline tests (174 backend); see the live context-stress result recorded below if present.
 
 Live validation loop (2026-11-22, real models via the API, 20-turn context stress): the first live run of the new context code failed 4 of 12 checks, which exposed three regressions of my own changes and one design weakness. Fixed in order: (1) projectile domain rules are now sticky for the session through remembered topics, because the 0.6B router's per-turn topic wobbles; (2) a bare "implement ..." request is a weak goal signal and never replaces an explicit goal; (3) the goal and history blocks sit directly before the user's request again, since moving them to the front made a 1.7B specialist ignore them; (4) goal wording uses the stable remembered project name instead of the router's per-turn topic; (5) planned work (`open_tasks`) is never pruned, is boosted for "remaining/planned/next" requests, and is shown beside the request; (6) router-selected memory ids became a ranking boost instead of an exclusive filter, and overview requests (summarize, recap, specification) keep all memory, after a single-id router pick starved a "summarize the specification" answer. Result: 12 of 12 stress checks passed. Real-time behaviour verified against the live server: a concurrent send to a busy session is rejected with SESSION_BUSY after the 3 s grace, Stop keeps the partial answer as `interrupted`, and Stop followed by an immediate Resend succeeds. MyPy now gates the backend (clean on 63 files) in `test.ps1` and CI.
-
-Known gaps: the keyword guardrails are still tuned to the benchmark set (they cannot generalize: 5/9 held-out on their own), so the router model is the quality bottleneck; there is no schema-migration framework yet, so any persisted-table change needs a migration plan first.
-
-Next: later Docker/AWS work only. Keep `docs/DEMO.md`, `docs/TEST_MATRIX.md`, and `docs/ARCHITECTURE.md` as the concise recovery and handoff references.

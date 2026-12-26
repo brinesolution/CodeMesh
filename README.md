@@ -35,11 +35,12 @@ The project is designed for local operation first: Ollama provides inference, Fa
 |---|---|
 | Multi-model routing | Auto mode selects Conversation, Math & Science, or Coding specialists; manual modes remain available. |
 | Runtime model assignment | Any locally installed Ollama model can be assigned to Router, Conversation, STEM, or Coding without restarting CodeMesh. |
-| Shared context intelligence | Recent messages, rolling summaries, structured memory, goals, decisions, and constraints are assembled into bounded specialist context. |
+| Shared context intelligence | Recent messages, rolling summaries, structured memory, goals, decisions, and constraints are assembled into a prompt that is sized to fit the model's window. |
+| Memory you control | CodeMesh keeps what you state, in your own words. Every note can be added, corrected, or forgotten in the System panel or on the map. |
 | Persistent local sessions | SQLite stores chats and context locally and reconstructs state after restart; long chats load in pages with a "load earlier messages" control. |
-| Day / night theme | Follows the operating system by default; the header toggle overrides it and a "use system appearance" action resets it. |
-| Context Mesh | Interactive Graph, Context, Timeline, and Storage views show how a selected chat is remembered and assembled. |
-| Streaming and telemetry | Responses stream to the UI while system health, model state, CPU, RAM, and GPU data remain inspectable. |
+| Light and dark themes | A switch in the header offers Light, Same as system, and Dark. The choice is remembered. |
+| Context Mesh | Map, Last answer, Timeline, and Storage views show what a chat remembers, where each note came from, and what the model was given. |
+| Honest status | Responses stream as they are written. Answers that were cut off or failed a check say so, and the header names what is missing when Ollama, a model, or the backend is not available. |
 | Local-first privacy | No paid model API is required; chat databases, local environments, logs, and model files are excluded from Git. |
 
 ## Architecture
@@ -65,7 +66,7 @@ flowchart LR
     DB --- Q[Rolling Summary]
 ```
 
-The Router provides routing and context intelligence; the Context Manager enforces deterministic limits and builds the specialist package; SQLite remains the durable source of truth. Specialist models generate the final answer.
+The Router picks the specialist and, after the answer, sorts what you stated into memory; the Context Manager enforces deterministic limits and builds the specialist package; SQLite remains the durable source of truth. Specialist models generate the final answer.
 
 ## Default models
 
@@ -76,7 +77,7 @@ The Router provides routing and context intelligence; the Context Manager enforc
 | Math & Science | `qwen3:1.7b` |
 | Coding | `qwen2.5-coder:3b` |
 
-These are defaults, not hardcoded requirements. The Models panel discovers the local Ollama catalog and lets each role be reassigned at runtime.
+These are defaults, not hardcoded requirements. The Models tab of the System panel lists the models installed in Ollama and lets each role be reassigned at runtime. The choice is kept after a restart.
 
 ## Stack
 
@@ -93,7 +94,7 @@ These are defaults, not hardcoded requirements. The Models panel discovers the l
 CodeMesh is Windows-first for the current local release. Install:
 
 - Python 3.12 or 3.13
-- Node.js and npm
+- Node.js 22.13 or newer (or 20.19+) and npm
 - `uv`
 - Ollama
 
@@ -110,7 +111,7 @@ Set-Location CodeMesh
 .\scripts\dev.ps1
 ```
 
-Open `http://127.0.0.1:5173`.
+`dev.ps1` waits until the backend and the page answer, then prints the address: open `http://127.0.0.1:5173`. If something does not start, it shows the end of that program's log from `.codemesh-logs/`.
 
 Stop only the processes launched by CodeMesh with:
 
@@ -137,14 +138,14 @@ The supplied model setup script performs the same checks and avoids unnecessary 
 
 ## Context Mesh
 
-Context Mesh is the visual debugger for CodeMesh session intelligence. For the selected chat it exposes four read-only views:
+Context Mesh shows how the selected chat is remembered. It has four views:
 
-- **Graph** — relationships between the session, Router, memories, summary, recent messages, context package, specialists, and SQLite.
-- **Context** — the latest bounded package assembled for the specialist.
-- **Timeline** — how messages, memory updates, decisions, goals, and summaries evolved.
-- **Storage** — a safe view of the current session's SQLite-backed records and relationships.
+- **Map**: three columns with the conversation, what was kept from it, and what the model was given. Lines connect each note to the message it came from. Select a note to see its source, correct it, or forget it.
+- **Last answer**: exactly what was sent with your latest question.
+- **Timeline**: messages, answers, notes, and summary updates in order.
+- **Storage**: the database records behind this chat, read-only.
 
-It displays application-visible context and operational metadata only; it does not expose hidden model reasoning.
+It never shows hidden model reasoning or internal instructions.
 
 ## Testing
 
@@ -173,7 +174,7 @@ CodeMesh/
 ├── frontend/      React and TypeScript chat application
 ├── evaluation/    Routing, latency, and context evaluations
 ├── scripts/       Bootstrap, diagnostics, models, launch, tests
-├── docs/          Architecture, demo, security, status, test evidence
+├── docs/          Architecture, decisions, demo, security, status, test evidence
 ├── .env.example
 ├── .gitignore
 └── README.md
@@ -181,7 +182,7 @@ CodeMesh/
 
 ## Privacy and local operation
 
-Model requests and chat data remain local by default. Real SQLite databases, `.env` files, virtual environments, `node_modules`, logs, generated reports, and Ollama model artifacts are excluded from the repository. The current local release does not require authentication, billing, cloud infrastructure, or an external model API.
+Model requests and chat data remain local by default. The API answers only to this computer and accepts changes only from the CodeMesh page or a local program. Real SQLite databases, `.env` files, virtual environments, `node_modules`, logs, generated reports, and Ollama model artifacts are excluded from the repository. The current local release does not require authentication, billing, cloud infrastructure, or an external model API.
 
 ## Documentation
 

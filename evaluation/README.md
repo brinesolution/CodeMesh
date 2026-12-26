@@ -8,6 +8,8 @@ The default dataset is `routing_cases.json`. The rules and the router prompt wer
 
 The separate `routing_heldout_cases.json` contains 73 everyday prompts that nothing may be tuned against. It was committed before the December 2026 routing work, so it could judge that work fairly. Look only at its total score, not at which prompts failed: once a rule or an example is written because of a held-out prompt, that prompt no longer measures anything and has to be replaced. Run exactly one dataset per invocation.
 
+`routing_inchat_cases.json` contains 40 messages that arrive inside a chat, half of them follow-ups ("Do the same in Bash.") and half new subjects. It follows the same rule: nothing may be tuned against it.
+
 Measured live on 2026-12-26 with the default router `qwen3:0.6b`:
 
 | Dataset | Before | After |
@@ -15,12 +17,17 @@ Measured live on 2026-12-26 with the default router `qwen3:0.6b`:
 | Tuned (120) | 119 | 109 |
 | Ambiguous words such as "dress code" and "peer pressure" (60, used for development) | 26 | 53 |
 | Held-out (73) | 54 | 60 |
+| Inside a chat, held-out (40) | 33 | 33 |
+| Turns of the five-chat benchmark (75, used for development) | 61 | 69 |
 
-The tuned score fell because phrases copied from the benchmark were removed from the rules. The other two rows are what a user notices. Expect the numbers to move by two or three prompts between runs.
+The first three rows compare the rules before and after the December work. The last two compare showing the router every earlier message with showing them only for follow-ups.
+
+The tuned score fell because phrases copied from the benchmark were removed from the rules. The held-out rows say most about everyday use. Expect the numbers to move by two or three prompts between runs.
 
 ```powershell
 python evaluation/run_routing_eval.py --api http://127.0.0.1:8000 --dataset evaluation/routing_cases.json --output evaluation/reports/routing_default.json
 python evaluation/run_routing_eval.py --api http://127.0.0.1:8000 --dataset evaluation/routing_heldout_cases.json --output evaluation/reports/routing_heldout.json
+python evaluation/run_routing_eval.py --api http://127.0.0.1:8000 --dataset evaluation/routing_inchat_cases.json --output evaluation/reports/routing_inchat.json --min-accuracy 0.75
 ```
 
 The runner exits with an error when `final_accuracy` is below `--min-accuracy` (default 0.85).
