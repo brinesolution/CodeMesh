@@ -1,10 +1,15 @@
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.main import create_app
 
 
-def test_health_endpoint_reports_backend_up() -> None:
-    client = TestClient(create_app())
+def _app(tmp_path):
+    return create_app(Settings(database_url=f"sqlite:///{tmp_path / 'health.db'}"))
+
+
+def test_health_endpoint_reports_backend_up(tmp_path) -> None:
+    client = TestClient(_app(tmp_path))
 
     response = client.get("/api/v1/health")
 
@@ -15,8 +20,8 @@ def test_health_endpoint_reports_backend_up() -> None:
     assert payload["database"] == "up"
 
 
-def test_health_endpoint_reports_database_failure_and_recovers(monkeypatch) -> None:
-    client = TestClient(create_app())
+def test_health_endpoint_reports_database_failure_and_recovers(tmp_path, monkeypatch) -> None:
+    client = TestClient(_app(tmp_path))
     app = client.app
     probes = iter([False, True])
     monkeypatch.setattr(

@@ -10,6 +10,7 @@ from app.context.settings import ContextSettingsService
 from app.context_mesh.service import ContextMeshService
 from app.core.orchestrator import Orchestrator
 from app.logging_config import configure_logging
+from app.models.assignments import ModelAssignments
 from app.models.ollama_client import OllamaClient
 from app.models.registry import build_model_registry
 from app.persistence.repository import ChatRepository
@@ -21,6 +22,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     gateway = OllamaClient(runtime_settings)
     models = build_model_registry(runtime_settings)
     repository = ChatRepository(runtime_settings)
+    model_assignments = ModelAssignments(repository, models)
+    model_assignments.restore()
     context_settings = ContextSettingsService(repository)
     router_service = RouterService(gateway, models, runtime_settings)
     context_intelligence = ContextIntelligence(gateway, models, runtime_settings)
@@ -47,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = runtime_settings
     app.state.gateway = gateway
     app.state.models = models
+    app.state.model_assignments = model_assignments
     app.state.repository = repository
     app.state.router_service = router_service
     app.state.context_memory = orchestrator.context_memory

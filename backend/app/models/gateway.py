@@ -52,6 +52,11 @@ class RuntimeHealth:
     models: tuple[ModelInfo, ...] = ()
     detail: str | None = None
 
+    def has_model(self, name: str) -> bool:
+        """Whether a configured model is installed; Ollama lists an untagged name as ``:latest``."""
+        wanted = name if ":" in name else f"{name}:latest"
+        return any(model.name in (name, wanted) for model in self.models)
+
 
 class ModelGateway(Protocol):
     async def generate(

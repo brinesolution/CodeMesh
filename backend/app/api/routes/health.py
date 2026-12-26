@@ -12,7 +12,7 @@ async def health(request: Request, response: Response) -> dict[str, object]:
         {
             "key": spec.key,
             "model": spec.model,
-            "installed": spec.model in {model.name for model in runtime_health.models},
+            "installed": runtime_health.has_model(spec.model),
         }
         for spec in runtime.models.values()
     ]

@@ -22,14 +22,13 @@ def _configuration(request: Request, health: RuntimeHealth) -> dict[str, object]
         }
         for model in health.models
     ]
-    installed_names = {model["name"] for model in installed}
     configured = [
         {
             "key": spec.key,
             "model": spec.model,
             "label": spec.label,
             "role": spec.role,
-            "installed": spec.model in installed_names,
+            "installed": health.has_model(spec.model),
         }
         for spec in runtime.models.values()
     ]
@@ -52,7 +51,7 @@ async def models(request: Request) -> dict[str, object]:
 @router.post("/models/reset")
 async def reset_models(request: Request) -> dict[str, object]:
     runtime = request.app.state
-    runtime.models.restore_defaults()
+    runtime.model_assignments.reset()
     return _configuration(request, await runtime.gateway.health())
 
 
@@ -65,12 +64,11 @@ async def assign_model(role: str, payload: ModelAssignment, request: Request) ->
     health = await runtime.gateway.health()
     if not health.reachable:
         raise HTTPException(status_code=503, detail="Ollama is not reachable.")
-    installed_names = {model.name for model in health.models}
-    if payload.model not in installed_names:
+    if not health.has_model(payload.model):
         raise HTTPException(
             status_code=400,
             detail=f"Model '{payload.model}' is not installed in Ollama.",
         )
 
-    runtime.models.assign_model(role, payload.model)
+    runtime.model_assignments.assign(role, payload.model)
     return _configuration(request, health)

@@ -16,23 +16,22 @@ class ModelRegistry(Mapping[str, ModelSpec]):
     """Runtime model assignments shared by routing, experts, and the API."""
 
     _ROLE_SETTINGS = {
-        "router": ("router_model", "Qwen3 0.6B", "routing"),
-        "conversation": ("chat_model", "SmolLM2 1.7B", "expert"),
-        "stem": ("stem_model", "Qwen3 1.7B", "expert"),
-        "coding": ("code_model", "Qwen2.5-Coder 3B", "expert"),
+        "router": ("router_model", "routing"),
+        "conversation": ("chat_model", "expert"),
+        "stem": ("stem_model", "expert"),
+        "coding": ("code_model", "expert"),
     }
 
     def __init__(self, settings: Settings) -> None:
         self._specs = {
-            key: ModelSpec(
-                key,
-                getattr(settings, setting_name),
-                _model_label(getattr(settings, setting_name), default_label),
-                role,
-            )
-            for key, (setting_name, default_label, role) in self._ROLE_SETTINGS.items()
+            key: self._spec(key, getattr(settings, setting_name), role)
+            for key, (setting_name, role) in self._ROLE_SETTINGS.items()
         }
         self._defaults = {key: spec.model for key, spec in self._specs.items()}
+
+    @staticmethod
+    def _spec(key: str, model: str, role: str) -> ModelSpec:
+        return ModelSpec(key, model, _model_label(model), role)
 
     def __getitem__(self, key: str) -> ModelSpec:
         return self._specs[key]
@@ -47,8 +46,7 @@ class ModelRegistry(Mapping[str, ModelSpec]):
         return self[key]
 
     def assign_model(self, key: str, model: str) -> ModelSpec:
-        current = self[key]
-        updated = ModelSpec(current.key, model, _model_label(model, model), current.role)
+        updated = self._spec(key, model, self[key].role)
         self._specs[key] = updated
         return updated
 
@@ -63,14 +61,14 @@ class ModelRegistry(Mapping[str, ModelSpec]):
         return dict(self._defaults)
 
 
-def _model_label(model: str, fallback: str) -> str:
+def _model_label(model: str) -> str:
     known_labels = {
         "qwen3:0.6b": "Qwen3 0.6B",
         "smollm2:1.7b": "SmolLM2 1.7B",
         "qwen3:1.7b": "Qwen3 1.7B",
         "qwen2.5-coder:3b": "Qwen2.5-Coder 3B",
     }
-    return known_labels.get(model, fallback)
+    return known_labels.get(model, model)
 
 
 def build_model_registry(settings: Settings) -> ModelRegistry:
