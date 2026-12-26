@@ -43,6 +43,24 @@ function ConvertTo-ProcessEntry {
     return $null
 }
 
+function Wait-ForUrl {
+    # True once the URL answers; false when its process ends first or the time runs out.
+    param([string]$Url, [System.Diagnostics.Process]$Process, [int]$TimeoutSeconds = 60)
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            Invoke-WebRequest -Uri $Url -TimeoutSec 5 -UseBasicParsing | Out-Null
+            return $true
+        } catch {
+            # An error status is still an answer: the server is up.
+            if ($_.Exception.Response) { return $true }
+        }
+        if ($Process -and $Process.HasExited) { return $false }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
 function Invoke-Step {
     # Run a native command block and fail loudly on a nonzero exit code.
     param([string]$Name, [scriptblock]$Command)

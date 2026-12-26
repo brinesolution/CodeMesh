@@ -44,6 +44,34 @@ try {
     $threw = $false
     try { Invoke-Step "passing step" { & $shell -NoProfile -Command "exit 0" } | Out-Null } catch { $threw = $true }
     Assert (-not $threw) "Invoke-Step passes when a native command exits zero"
+
+    # 4. bootstrap.ps1 reports a failed install (stand-in uv and npm; nothing is installed)
+    $savedPath = $env:PATH
+    try {
+        $env:PATH = "$tmp;$env:PATH"
+        foreach ($case in @(
+            @{ Uv = 3; Npm = 0; Fails = $true; Name = "a failed backend install" },
+            @{ Uv = 0; Npm = 4; Fails = $true; Name = "a failed frontend install" },
+            @{ Uv = 0; Npm = 0; Fails = $false; Name = "a clean install" }
+        )) {
+            Set-Content "$tmp\uv.cmd" "@exit /b $($case.Uv)"
+            Set-Content "$tmp\npm.cmd" "@exit /b $($case.Npm)"
+            $output = & $shell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\bootstrap.ps1" 2>&1 | Out-String
+            $reported = $LASTEXITCODE -ne 0 -and $output -notmatch "Bootstrap complete"
+            Assert ($reported -eq $case.Fails) "bootstrap.ps1 reports the truth about $($case.Name)"
+        }
+    } finally { $env:PATH = $savedPath }
+
+    # 5. Wait-ForUrl tells a server that answers from one that ended
+    $port = Get-Random -Minimum 20000 -Maximum 40000
+    $server = Start-Process $shell -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-Command", "`$l=[Net.HttpListener]::new();`$l.Prefixes.Add('http://127.0.0.1:$port/');`$l.Start();while(1){`$c=`$l.GetContext();`$c.Response.StatusCode=503;`$c.Response.Close()}"
+    $decoys += $server
+    Assert (Wait-ForUrl -Url "http://127.0.0.1:$port/" -Process $server -TimeoutSeconds 20) "Wait-ForUrl accepts any answer, also an error status"
+    $ended = Start-Process $shell -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-Command", "exit 1"
+    $decoys += $ended
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Assert (-not (Wait-ForUrl -Url "http://127.0.0.1:$($port + 1)/" -Process $ended -TimeoutSeconds 30)) "Wait-ForUrl reports a server that ended"
+    Assert ($watch.Elapsed.TotalSeconds -lt 20) "Wait-ForUrl does not wait for a server that ended"
 } finally {
     foreach ($d in $decoys) { if (-not $d.HasExited) { Stop-Process -Id $d.Id -Force -ErrorAction SilentlyContinue } }
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
