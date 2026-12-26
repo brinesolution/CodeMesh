@@ -35,7 +35,7 @@ export function ContextMeshOverlay({ data, loading, error, onClose, onRefresh }:
   const [allMessages, setAllMessages] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [reveal, setReveal] = useState(0);
-  const [width, setWidth] = useState(1080); // until the board has been measured
+  const [width, setWidth] = useState(1080);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -48,7 +48,6 @@ export function ContextMeshOverlay({ data, loading, error, onClose, onRefresh }:
   const select = useCallback((next: MeshRow | null) => { setSelected(next?.id ?? null); setSaveError(null); }, []);
   const showAllMessages = useCallback(() => setAllMessages(true), []);
   const showMessage = (id: number) => {
-    // The message may be folded away or filtered out.
     if (!board?.rows.has(`message-${id}`)) { setAllMessages(true); setMatchesOnly(false); }
     setView("map");
     setSelected(`message-${id}`);

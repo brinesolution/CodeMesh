@@ -13,7 +13,6 @@ async def test_regenerate_replaces_the_answer_without_repeating_the_prompt(chat_
 
     assert events[-1]["type"] == "done"
     assert app.history(session_id) == [("user", "Explain tides."), ("assistant", "Better answer.")]
-    # The specialist must not be shown the answer it is replacing.
     prompt = [message["content"] for message in app.gateway.stream_calls[1][1]]
     assert not any("First answer." in content for content in prompt)
     assert prompt.count("Explain tides.") == 1

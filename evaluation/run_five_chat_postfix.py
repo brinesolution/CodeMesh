@@ -1,10 +1,5 @@
 # ruff: noqa: E501
-"""Run the Phase 15 live five-chat postfix benchmark in fresh sessions.
-
-This runner uses only the local CodeMesh HTTP API and Ollama-backed responses.
-It writes a partial report after every turn so an interrupted run remains
-auditable without inventing assistant responses.
-"""
+"""Run the five-chat benchmark against a running CodeMesh."""
 
 from __future__ import annotations
 
@@ -34,7 +29,7 @@ try:
         evaluate_math_answer,
         percentile,
     )
-except ImportError:  # started as a script
+except ImportError:
     from acceptance import (
         Thresholds,
         context_success,
@@ -620,7 +615,6 @@ def route_matches(expected: str, actual: str | None) -> bool:
 
 
 def read_answer(lines: Iterable[str]) -> dict[str, Any]:
-    """Collect one streamed reply, ending with the text a person would see on screen."""
     answer = ""
     route: dict[str, Any] = {}
     metrics: dict[str, Any] = {}
@@ -631,7 +625,7 @@ def read_answer(lines: Iterable[str]) -> dict[str, Any]:
             continue
         try:
             event = json.loads(line)
-        except json.JSONDecodeError as exc:  # a line cut short by a dropped connection
+        except json.JSONDecodeError as exc:
             errors.append({"code": "BAD_STREAM_LINE", "message": str(exc)})
             continue
         event_type = event.get("type")
@@ -641,7 +635,6 @@ def read_answer(lines: Iterable[str]) -> dict[str, Any]:
         elif event_type == "token":
             answer += str(data.get("text", ""))
         elif event_type == "replace":
-            # An automatic repair swaps the whole answer; the earlier text is no longer shown.
             answer = str(data.get("text", ""))
         elif event_type == "metrics":
             metrics = data
@@ -781,7 +774,7 @@ def main() -> int:
         max_errors=args.max_errors,
     )
     report: dict[str, Any] = {
-        "test_suite": "CodeMesh Phase 15 Five-Chat Postfix Benchmark",
+        "test_suite": "CodeMesh Five-Chat Benchmark",
         "test_type": "live_new_sessions",
         "started_at": now(),
         "api": args.api,
@@ -867,7 +860,6 @@ def main() -> int:
     route_correct = sum(bool(turn["route_correct"]) for turn in all_turns)
     complete = sum(bool(turn["stream_completed"]) for turn in all_turns)
     context_turns = [turn for turn in all_turns if turn["requires_context"]]
-    # Success needs history in the package AND a passing task-specific answer check.
     context_successes = sum(context_success(turn) for turn in context_turns)
     context_history_available = sum(history_available(turn) for turn in context_turns)
     latencies = [float(turn["elapsed_ms"]) for turn in all_turns]
@@ -881,7 +873,6 @@ def main() -> int:
         "context_reference_turns": len(context_turns),
         "context_history_available_turns": context_history_available,
         "context_reference_success": context_successes,
-        # None (N/A) when no turn required context; never a vacuous 100%.
         "context_reference_accuracy": ratio(context_successes, len(context_turns)),
         "response_check_passes": sum(bool(turn["assessment"].get("passed")) for turn in all_turns),
         "response_check_accuracy": ratio(

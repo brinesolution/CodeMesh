@@ -10,7 +10,6 @@ export async function getContextMesh(sessionId: string, signal?: AbortSignal): P
       const payload = (await response.json()) as { detail?: string };
       message = payload.detail ?? message;
     } catch {
-      // Keep the stable fallback when the backend is unavailable.
     }
     throw new Error(message);
   }

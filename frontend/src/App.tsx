@@ -35,10 +35,8 @@ interface ActiveRequest {
   id: number;
   sessionId: string | null;
   controller: AbortController | null;
-  /** Answers taken off screen by Regenerate; put back if the new answer does not finish. */
   replaced: ChatMessage[];
   finished: boolean;
-  /** Text received since the last screen update. Tokens are shown in batches, not one by one. */
   pendingText: string;
   flushTimer: number | undefined;
 }
@@ -46,13 +44,11 @@ interface ActiveRequest {
 const TOKEN_FLUSH_MS = 40;
 const CONTINUE_PROMPT = "Continue exactly where your last answer stopped. Do not repeat what you already wrote.";
 
-/** Merge fields into the answer currently being written. */
 function patchAnswer(messages: ChatMessage[], patch: (answer: ChatMessage) => Partial<ChatMessage>): ChatMessage[] {
   const last = messages[messages.length - 1];
   return last?.role === "assistant" ? [...messages.slice(0, -1), { ...last, ...patch(last) }] : messages;
 }
 
-/** Close a turn that did not complete: restore a replaced answer, keep partial text, or drop an empty bubble. */
 function closeUnfinishedTurn(messages: ChatMessage[], request: ActiveRequest): ChatMessage[] {
   const last = messages[messages.length - 1];
   if (last?.role !== "assistant" || !last.transient) return messages;
@@ -113,7 +109,6 @@ export default function App() {
     }
   }, [refreshRuntime]);
 
-  // Runs at start, and again when a backend that was not running at start comes up.
   const backendDown = runtime.state === "backend-offline";
   useEffect(() => {
     if (backendDown || sessionsLoadedRef.current) return;
@@ -129,7 +124,6 @@ export default function App() {
           const detail = await api.getSession(loaded[0].id);
           if (sessionLoadSequenceRef.current === loadId && activeSessionRef.current === loaded[0].id) restoreSessionState(detail);
         } catch {
-          // Never leave the composer stuck on "Loading conversation": release it and explain how to retry.
           if (sessionLoadSequenceRef.current === loadId && activeSessionRef.current === loaded[0].id) {
             setSessionLoading(false);
             setError("That conversation could not be loaded. Select it again to retry.");
@@ -220,7 +214,6 @@ export default function App() {
     if (text) setMessages((current) => patchAnswer(current, (answer) => ({ content: answer.content + text })));
   };
 
-  /** The first token shows at once; the ones that follow within a few milliseconds share one update. */
   const pushToken = (request: ActiveRequest, text: string) => {
     request.pendingText += text;
     if (request.flushTimer !== undefined) return;
@@ -238,7 +231,6 @@ export default function App() {
     if (event.type === "route") {
       const data = event.data as unknown as RouteData;
       setMessages((current) => patchAnswer(current, () => ({ route_data: data })));
-      // The backend starts a new conversation when this one was deleted elsewhere; follow it.
       if (data.session_id && data.session_id !== request.sessionId) {
         request.sessionId = data.session_id;
         activeSessionRef.current = data.session_id;
@@ -307,7 +299,6 @@ export default function App() {
     } catch (caught) {
       if (activeRequestRef.current === request && (caught as Error).name !== "AbortError") {
         flushTokens(request);
-        // A browser reports an unreachable server only as "Failed to fetch".
         setError(caught instanceof TypeError ? "The CodeMesh backend did not answer. Check that it is running, then try again." : (caught as Error).message || "The local request failed.");
         void refreshRuntime();
         setMessages((current) => closeUnfinishedTurn(current, request));
@@ -328,14 +319,11 @@ export default function App() {
       setMessages((current) => closeUnfinishedTurn(current, request));
     }
   };
-  /** Answer the newest prompt of the conversation on screen again, with the currently selected mode. */
   const regenerate = () => { const prompt = latestUserMessage(messages); if (prompt) void sendMessage(prompt.content, mode, true); };
-  /** Pick a cut-off answer up again with the specialist that was writing it. */
   const continueAnswer = () => {
     const route = latestAssistantMessage(messages)?.route;
     void sendMessage(CONTINUE_PROMPT, route === "conversation" || route === "stem" || route === "coding" ? route : mode);
   };
-  /** An example question goes through the router, so the next question is free to be about something else. */
   const sendStarter = (prompt: string) => { setMode("auto"); void sendMessage(prompt, "auto"); };
   const openTelemetry = (tab: DrawerTab = "overview") => { setTelemetryTab(tab); setTelemetryOpen(true); };
 

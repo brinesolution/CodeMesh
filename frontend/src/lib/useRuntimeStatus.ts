@@ -8,9 +8,7 @@ export type RuntimeState = "checking" | "ready" | "backend-offline" | "database-
 
 export interface RuntimeStatus {
   state: RuntimeState;
-  /** Short text for the status light. */
   label: string;
-  /** What is wrong and how to fix it; null when nothing is. */
   problem: string | null;
   missingModels: Array<{ role: ModelRole; model: string }>;
 }
@@ -46,7 +44,6 @@ export function describeHealth(health: RuntimeHealth): RuntimeStatus {
   return { state: "ready", label: "Ready", problem: null, missingModels: [] };
 }
 
-/** Whether a question can be answered right now: the backend, its database, Ollama and the chosen models. */
 export function useRuntimeStatus(): { status: RuntimeStatus; refresh: () => Promise<void> } {
   const [status, setStatus] = useState<RuntimeStatus>(CHECKING);
   const sequence = useRef(0);
@@ -59,7 +56,6 @@ export function useRuntimeStatus(): { status: RuntimeStatus; refresh: () => Prom
     } catch {
       next = BACKEND_OFFLINE;
     }
-    // Keep the previous object when nothing changed, so a quiet poll re-renders nothing.
     if (id === sequence.current) setStatus((current) => (current.state === next.state && current.problem === next.problem ? current : next));
   }, []);
 

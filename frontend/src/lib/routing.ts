@@ -9,8 +9,6 @@ function isExpertRoute(route: string | null | undefined): route is RouteData["ex
   return route != null && expertRoutes.has(route);
 }
 
-/** An expert the user picked is stored with full confidence and no routing time, so a reloaded chat
- * can tell it from the router's choice, whatever mode the chat started with. */
 export function wasPickedByUser(message: Pick<ChatMessage, "route_confidence" | "route_latency_ms">): boolean {
   return message.route_latency_ms === 0 && message.route_confidence === 1;
 }
@@ -39,7 +37,7 @@ export function routeDataFromMessage(
     mode: restoredMode,
     expert: message.route,
     confidence: message.route_confidence ?? null,
-    reason: "", // not stored with the message
+    reason: "",
     router_model: restoredMode === "auto" ? routerModel ?? null : null,
     latency_ms: message.route_latency_ms ?? null,
     routing_fallback: false,

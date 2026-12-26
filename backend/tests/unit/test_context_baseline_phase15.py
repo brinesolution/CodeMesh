@@ -67,8 +67,6 @@ def test_shared_context_keeps_newest_messages_when_an_older_answer_exceeds_budge
     )
 
     contents = [message["content"] for message in package.recent_messages]
-    # The newest turns are always kept intact; the oversized older answer is shortened in the
-    # middle instead of being dropped (or erasing the newer turns).
     assert contents[-4:] == ["user-2", "assistant-2", "user-3", "assistant-3"]
     oversized = next(content for content in contents if content.startswith("x"))
     assert "characters omitted" in oversized and len(oversized) < 1000

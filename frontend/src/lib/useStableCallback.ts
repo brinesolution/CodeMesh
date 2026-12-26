@@ -1,6 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 
-/** A callback whose identity never changes but which always runs the latest version. */
 export function useStableCallback<Args extends unknown[], Result>(callback: (...args: Args) => Result): (...args: Args) => Result {
   const latest = useRef(callback);
   useLayoutEffect(() => { latest.current = callback; });

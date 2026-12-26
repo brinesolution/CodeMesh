@@ -7,10 +7,9 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>CodeMesh · Local AI</title>
     <script>
-      // Before the first paint, so a dark page never flashes white. Kept in step with src/theme.ts.
       (function () {
         var saved = null;
-        try { saved = localStorage.getItem("codemesh-theme-preference"); } catch (error) { /* Storage is blocked. */ }
+        try { saved = localStorage.getItem("codemesh-theme-preference"); } catch (error) {}
         document.documentElement.dataset.theme =
           saved === "light" || saved === "dark" ? saved : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       })();

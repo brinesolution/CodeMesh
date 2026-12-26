@@ -1,11 +1,3 @@
-"""Which sentences of a user message are candidates for memory.
-
-The model only sorts a sentence into a kind; the stored text is always the user's own sentence, so
-nothing can be invented. These checks decide which sentences it is asked about at all: not
-questions, not one-off requests, not passing problems, and only sentences about the user, their
-project or a lasting rule.
-"""
-
 import re
 
 from app.context.relevance import tokenize
@@ -22,7 +14,6 @@ _REQUEST = re.compile(
     r"can\s+(?:you|i)|could\s+(?:you|i)|would\s+you)\b",
     re.IGNORECASE,
 )
-# "Give answers in bullet points from now on" reads like a request but is a lasting rule.
 _LASTING = re.compile(
     r"\b(?:always|every\s+(?:answer|reply|response|time)|each\s+time|from\s+now\s+on|in\s+future|"
     r"all\s+(?:the\s+|your\s+)?(?:answers?|replies|responses?|results?|outputs?|code)|"
@@ -54,7 +45,6 @@ _REVISION = re.compile(
 
 
 def candidate_sentences(message: str) -> list[str]:
-    """Sentences worth sorting into memory, in the user's words; often none at all."""
     found: list[str] = []
     for sentence in re.split(r"(?<=[.!?])\s+", user_statements(message)):
         lasting = bool(_LASTING.search(sentence))
@@ -72,7 +62,6 @@ def candidate_sentences(message: str) -> list[str]:
 
 
 def covered_by(change: MemoryChange, known: list[MemoryChange]) -> bool:
-    """True when a fixed rule already recorded the same thing ("Database = Redis.")."""
     words = set(tokenize(change.text))
     for rule in known:
         rule_words = set(tokenize(rule.text))
@@ -87,7 +76,6 @@ def covered_by(change: MemoryChange, known: list[MemoryChange]) -> bool:
 
 
 def revises(message: str | None) -> bool:
-    """Does the user say that something is different from before?"""
     return bool(_REVISION.search(message or ""))
 
 

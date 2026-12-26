@@ -1,4 +1,3 @@
-# Offline self-test for the launch/stop/test helper scripts. Starts only throwaway decoy processes.
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\_common.ps1"
 $failures = 0
@@ -11,7 +10,6 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) "codemesh-selftest-$([guid]::NewGuid
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $decoys = @()
 try {
-    # 1. Identity helper
     $decoy = Start-Process $shell -ArgumentList "-NoProfile", "-Command", "Start-Sleep 120" -PassThru -WindowStyle Hidden
     $decoys += $decoy
     Start-Sleep -Milliseconds 700
@@ -23,7 +21,6 @@ try {
     Assert (Test-RecordedProcess -ProcessId $decoy.Id -RecordWrittenUtc (Get-Date).ToUniversalTime().AddMinutes(1)) "legacy record newer than the process is accepted"
     Assert (-not (Test-RecordedProcess -ProcessId 2147483000 -RecordedStartUtc $start.ToString("o"))) "dead PID is rejected"
 
-    # 2. stop.ps1 must leave a mismatched ("reused") PID alone and must stop a verified one
     $record = Join-Path $tmp "record.json"
     @{ backend = @{ pid = $decoy.Id; started = "2000-01-01T00:00:00.0000000Z" } } | ConvertTo-Json | Set-Content $record
     & "$PSScriptRoot\stop.ps1" -RecordPath $record -SkipPortScan | Out-Null
@@ -37,7 +34,6 @@ try {
     $decoy.Refresh()
     Assert $decoy.HasExited "stop.ps1 stops a process that matches the record"
 
-    # 3. Invoke-Step fails on nonzero native exit codes
     $threw = $false
     try { Invoke-Step "failing step" { & $shell -NoProfile -Command "exit 7" } } catch { $threw = $true }
     Assert $threw "Invoke-Step throws when a native command exits nonzero"
@@ -45,7 +41,6 @@ try {
     try { Invoke-Step "passing step" { & $shell -NoProfile -Command "exit 0" } | Out-Null } catch { $threw = $true }
     Assert (-not $threw) "Invoke-Step passes when a native command exits zero"
 
-    # 4. bootstrap.ps1 reports a failed install (stand-in uv and npm; nothing is installed)
     $savedPath = $env:PATH
     try {
         $env:PATH = "$tmp;$env:PATH"
@@ -62,7 +57,6 @@ try {
         }
     } finally { $env:PATH = $savedPath }
 
-    # 5. Wait-ForUrl tells a server that answers from one that ended
     $port = Get-Random -Minimum 20000 -Maximum 40000
     $server = Start-Process $shell -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-Command", "`$l=[Net.HttpListener]::new();`$l.Prefixes.Add('http://127.0.0.1:$port/');`$l.Start();while(1){`$c=`$l.GetContext();`$c.Response.StatusCode=503;`$c.Response.Close()}"
     $decoys += $server

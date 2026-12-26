@@ -34,14 +34,12 @@ interface Props {
 }
 
 export function ChatView({ phase, status, onChooseModels, sessionId, routerModel, messages, input, mode, isStreaming, sessionLoading, error, hasEarlierMessages, loadingEarlier, onLoadEarlier, onInput, onModeChange, onSend, onStop, onPrompt, onRegenerate, onContinue }: Props) {
-  // Stable identities, so a new token re-renders the answer being written and not the whole chat.
   const regenerate = useStableCallback(onRegenerate);
   const continueAnswer = useStableCallback(onContinue);
   const { scrollRef, contentRef, onScroll, awayFromBottom, follow, release, stick } = useFollowBottom(sessionId);
   const prependAnchorRef = useRef<{ height: number; top: number; count: number; firstMessageId: ChatMessage["id"] | undefined } | null>(null);
   const lastMessage = messages[messages.length - 1];
 
-  // A question that was just sent belongs on screen, wherever the reader was.
   useLayoutEffect(() => { if (isStreaming) follow(); }, [follow, isStreaming]);
   useLayoutEffect(stick, [stick, lastMessage?.id, lastMessage?.content]);
 
@@ -62,7 +60,6 @@ export function ChatView({ phase, status, onChooseModels, sessionId, routerModel
     onLoadEarlier();
   };
 
-  // A stopped or failed request (or a reload in the middle of one) leaves the prompt unanswered.
   const unanswered = !isStreaming && !sessionLoading && lastMessage?.role === "user";
   const progress = sessionLoading ? "Loading conversation…" : isStreaming ? phase : null;
   return (

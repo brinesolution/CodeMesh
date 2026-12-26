@@ -1,5 +1,3 @@
-"""Shared fakes. A test asks for ``chat_app`` and scripts what the fake local models return."""
-
 import asyncio
 import os
 from collections.abc import Callable
@@ -13,21 +11,15 @@ from app.models.registry import build_model_registry
 from app.persistence.repository import ChatRepository
 from app.routing.service import RouterService
 
-# Importing app.main builds the default app. Keep it away from the real chats, and let FastAPI's
-# TestClient (host "testserver") through the local-only check.
 os.environ["CODEMESH_DATABASE_URL"] = (
     "sqlite:///file:codemesh-tests?mode=memory&cache=shared&uri=true"
 )
 os.environ["CODEMESH_ALLOWED_HOSTS"] = "testserver"
-# No test may talk to a real Ollama that happens to run on this computer.
 os.environ["CODEMESH_WARM_ROUTER_ON_STARTUP"] = "false"
-# How much RAM is free on this computer must not decide what a test sees.
 os.environ["CODEMESH_MIN_FREE_RAM_PERCENT"] = "0"
 
 
 class FakeGateway:
-    """Replays one scripted answer per specialist call; an exception in a script is raised."""
-
     def __init__(self) -> None:
         self.answers: list[list[object]] = [["Answer."]]
         self.router_json = '{"expert":"conversation","confidence":1,"reason":"chat"}'
@@ -100,7 +92,6 @@ class ChatApp:
         ]
 
     async def settle(self, session_id: str) -> None:
-        """Wait for the background memory and summary work of the last turn."""
         task = self.orchestrator._maintenance_tasks.get(session_id)  # noqa: SLF001
         if task is not None:
             await asyncio.gather(task, return_exceptions=True)
@@ -111,7 +102,6 @@ class ChatApp:
 
 @pytest.fixture
 async def chat_app(tmp_path):
-    """Factory for an isolated orchestrator with a scratch database and a scripted gateway."""
     built: list[ChatApp] = []
 
     def build(**overrides) -> ChatApp:

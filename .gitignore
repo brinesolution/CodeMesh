@@ -91,22 +91,12 @@ evaluation/reports/*.json
 .playwright-cli/
 output/
 
-# Local launch/tool state
+# Local launch state
 .codemesh-processes.json
-.kilo/
-.agent/
-**/.agent/
+.codemesh-logs/
 
-# Internal directives and agent scratchpads; do not ignore public Markdown broadly.
-CODEMESH_LUNA_MASTER_DIRECTIVE.md
-*_MASTER_DIRECTIVE.md
-*_LUNA_*.md
-*_CODEX_*.md
+# Scratch notes
 TEMP_*.md
 DEBUG_*.md
 SCRATCH_*.md
-agent-scratch*.md
 scratchpad*.md
-
-# Local multi-agent review artifacts (audits, trial records); not part of the product.
-.court-council/

@@ -1,10 +1,7 @@
-"""Small text helpers shared by the context builders."""
-
 import re
 
 
 def truncate_middle(text: str, limit: int) -> str:
-    """Keep the start and end of an oversized message instead of dropping it entirely."""
     if limit <= 0 or len(text) <= limit:
         return text
     omitted = len(text) - limit
@@ -21,7 +18,6 @@ _QUESTION_START = re.compile(
     r"^\W*(?:(?:and|so|but|ok|okay|now|then)[, ]+)?(?:what|why|how|who|whose|which|where)\b",
     re.IGNORECASE,
 )
-# "Can you change the deadline to 15 December?" is a request, not a question.
 _POLITE_CHANGE = re.compile(
     r"^\W*(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?"
     r"(?:change|set|use|replace|remember|note|update|switch|move|keep)\b",
@@ -30,11 +26,6 @@ _POLITE_CHANGE = re.compile(
 
 
 def user_statements(message: str) -> str:
-    """What the user *states* in a message, without code blocks and without questions.
-
-    Memory is only read from this part: "What database did we choose?" mentions a database but
-    does not choose one, and pasted code is not a description of the project.
-    """
     kept = []
     for sentence in _SENTENCE_END.split(_CODE_BLOCK.sub(" ", message)):
         sentence = sentence.strip()

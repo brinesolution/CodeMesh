@@ -28,7 +28,7 @@ from app.persistence.tables import ChatMessage
 
 logger = logging.getLogger(__name__)
 
-SUMMARY_MESSAGE_CHARS = 1500  # longer messages are shortened in the middle for the summarizer
+SUMMARY_MESSAGE_CHARS = 1500
 SUMMARY_BATCH_MIN_TOKENS = 700
 
 
@@ -59,7 +59,6 @@ class MemoryEventData:
 
 
 def _with_moved_deadline(goal: str, events: list[MemoryEventData]) -> str:
-    """The goal with its date replaced when the user moved exactly that deadline."""
     for event in events:
         if event.memory_id != "project-deadline" or not (event.old_value and event.new_value):
             continue
@@ -71,8 +70,6 @@ def _with_moved_deadline(goal: str, events: list[MemoryEventData]) -> str:
 
 
 class ContextMemoryService:
-    """Deterministic storage, bounding, and application of Router-derived context."""
-
     _TRIVIAL_MESSAGES = {
         "thanks",
         "thank you",
@@ -108,10 +105,6 @@ class ContextMemoryService:
 
     @staticmethod
     def _load_memory(session_id: str, stored: str | None) -> StructuredMemory:
-        """Read stored memory, keeping every readable item when part of the record is damaged.
-
-        The next update saves what was read here, so returning nothing would erase everything.
-        """
         try:
             return StructuredMemory.model_validate_json(stored or "{}")
         except ValueError:
@@ -141,7 +134,6 @@ class ContextMemoryService:
     def replace(
         self, session_id: str, state: SessionContextState, events: list[MemoryEventData]
     ) -> None:
-        """Swap in a completely re-derived context and its history in one transaction."""
         self.repository.replace_session_context(
             session_id,
             context=self._row_values(state),
@@ -218,7 +210,6 @@ class ContextMemoryService:
         router_model: str | None,
         source_text: str | None = None,
     ) -> tuple[SessionContextState, list[MemoryEventData]]:
-        """The state after ``update`` plus what changed; the same state when nothing did."""
         if self.is_trivial(source_text):
             return state, []
 
@@ -230,7 +221,6 @@ class ContextMemoryService:
         if deterministic.memory_worthy:
             known = list(deterministic.changes)
             if deterministic.current_goal:
-                # Shown as the goal already; not a second time as a decision.
                 known.append(MemoryChange(category="facts", text=deterministic.current_goal))
             proposed = [
                 change
@@ -256,7 +246,7 @@ class ContextMemoryService:
                 events.append(replace(event, source_message_id=source_message_id))
         goal = deterministic.current_goal
         if goal and not deterministic.goal_explicit and memory.current_goal:
-            goal = None  # a weak "implement ..." signal must not replace an explicit goal
+            goal = None
         elif not goal and update.current_goal and self._has_explicit_goal_signal(source_text):
             goal = update.current_goal
         if goal and goal.strip():
@@ -274,10 +264,7 @@ class ContextMemoryService:
         )
         return updated, events
 
-    # ---- edits made by the user ----------------------------------------------------------------
-
     def add_item(self, session_id: str, category: MemoryCategory, text: str) -> MemoryItem | None:
-        """Store a note the user typed; ``None`` when the same note is already there."""
         state = self.get(session_id)
         memory = state.memory.model_copy(deep=True)
         items: list[MemoryItem] = getattr(memory, category)
@@ -402,7 +389,6 @@ class ContextMemoryService:
         previous = state.summary.split("\nHISTORICAL PROJECT CHANGES:", 1)[0].strip()
         summary = update.summary.strip()
         if len(previous) >= 400 and len(summary) < len(previous) / 4:
-            # A small model sometimes returns only the newest part. Keep what was known before.
             combined = f"{previous}\n{summary}".strip()
             if len(combined) <= self.settings.summary_max_chars:
                 summary = combined
@@ -427,15 +413,9 @@ class ContextMemoryService:
     def summary_batch(
         self, session_id: str, state: SessionContextState | None = None
     ) -> SummaryBatch | None:
-        """The oldest messages that left the recent window and are not summarized yet.
-
-        Bounded so that a backlog (a long chat, or an earlier failed summary) still fits the
-        summarizer's context window; the rest follows after later turns.
-        """
         if self.repository.count_user_messages(session_id) < self.settings.summary_trigger_turns:
             return None
         state = state or self.get(session_id)
-        # Only the not-yet-summarized tail is loaded, so the cost per turn stays flat.
         unsummarized = self.repository.messages_after(session_id, state.summary_through_message_id)
         recent_message_count = self.settings.context_turns * 2
         if len(unsummarized) <= recent_message_count:
@@ -443,7 +423,6 @@ class ContextMemoryService:
         candidates = unsummarized[:-recent_message_count]
         if len(candidates) < 2:
             return None
-        # What the summarizer's window leaves after its reply and the instructions.
         budget = max(
             SUMMARY_BATCH_MIN_TOKENS,
             self.settings.structured_num_ctx - 1300 - estimate_tokens(state.summary),
@@ -473,13 +452,6 @@ class ContextMemoryService:
         include_all: bool = False,
         query: str | None = None,
     ) -> list:
-        """Memory items for the specialist prompt, best first.
-
-        Router-selected ids are authoritative when present. Otherwise every item is a candidate
-        and is ranked by lexical relevance to ``query``, topic match, category priority
-        (constraints and decisions outrank loose facts), and recency; with many items only the
-        relevant or high-priority ones are kept. The caller packs the ranked list into its budget.
-        """
         entries = [
             (category, item)
             for category in self._CATEGORY_WEIGHT
@@ -490,8 +462,6 @@ class ContextMemoryService:
             return []
         if not entries:
             return []
-        # Router picks are a strong hint, not a filter: a small router often returns a single id
-        # even for "summarize the final specification", which would starve the answer.
         broad = references_overview(query or "")
 
         lexical = score_documents(
@@ -518,8 +488,7 @@ class ContextMemoryService:
                 + 0.4 * recency
             )
             if category == "open_tasks" and pending_work:
-                score += 1.5  # "what remains / what's next" is about exactly these items
-            # Pending work is never noise: it is by definition what is still to be done.
+                score += 1.5
             picked = item.id in router_picks
             if picked:
                 score += 5.0
@@ -672,11 +641,6 @@ class ContextMemoryService:
 
     @staticmethod
     def _restated_index(items: list[MemoryItem], text: str) -> int | None:
-        """The one stored item that ``text`` repeats with a different value.
-
-        Used only when the user says something changed: "chapter 1 has 20 pages" and "chapter 2
-        has 20 pages" are just as similar, but both are true.
-        """
         close = [index for index, item in enumerate(items) if similarity(text, item.text) >= 0.6]
         return close[0] if len(close) == 1 else None
 

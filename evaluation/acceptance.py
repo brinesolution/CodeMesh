@@ -1,10 +1,3 @@
-"""Scoring helpers and acceptance gate for the five-chat benchmark.
-
-Run completion ("did every turn finish?") is deliberately separate from quality
-acceptance ("were the answers good enough?"), so a finished-but-poor run can no
-longer exit successfully.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,7 +17,6 @@ class Thresholds:
 
 
 def ratio(numerator: int, denominator: int) -> float | None:
-    """Return a 4-place ratio, or None (reported as N/A) when nothing was measured."""
     return round(numerator / denominator, 4) if denominator else None
 
 
@@ -35,13 +27,10 @@ def history_available(turn: dict[str, Any]) -> bool:
 
 
 def context_success(turn: dict[str, Any]) -> bool:
-    """A context-dependent turn succeeds only when history reached the specialist AND the
-    task-specific answer check (expected phrases/numbers/code tokens) passed."""
     return history_available(turn) and bool((turn.get("assessment") or {}).get("passed"))
 
 
 def evaluate_acceptance(summary: dict[str, Any], thresholds: Thresholds) -> dict[str, Any]:
-    """Return {"run_completed", "quality_passed", "failures"} for a benchmark summary."""
     failures: list[str] = []
     run_completed = summary.get("missing_turns", 1) == 0 and summary.get("turn_count", 0) > 0
     if not run_completed:

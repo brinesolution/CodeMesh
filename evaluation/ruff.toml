@@ -1,2 +1,1 @@
-# Share the backend lint rules so `ruff check evaluation` behaves the same from any directory and in CI.
 extend = "../backend/pyproject.toml"

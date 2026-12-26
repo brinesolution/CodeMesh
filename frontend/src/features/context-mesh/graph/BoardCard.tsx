@@ -7,7 +7,6 @@ import { CARD_PADDING, HEAD_HEIGHT, rowHeight, SECTION_HEIGHT, type CardId, type
 
 export interface BoardSelection {
   selected: string | null;
-  /** Rows that belong to the selected one; null when nothing is selected. */
   connected: Set<string> | null;
   onSelect: (row: MeshRow) => void;
 }
@@ -18,7 +17,6 @@ const ICONS: Record<Exclude<CardId, "answer">, typeof Brain> = { conversation: M
 
 export function BoardCard({ id, data }: NodeProps<MeshCard>) {
   const updateNodeInternals = useUpdateNodeInternals();
-  // Links end at rows, so their ends have to be measured again when the rows change.
   useEffect(() => { updateNodeInternals(id); }, [data.sections, id, updateNodeInternals]);
   const Icon = data.id === "answer" ? EXPERTS[data.expert ?? "auto"].icon : ICONS[data.id];
   return (

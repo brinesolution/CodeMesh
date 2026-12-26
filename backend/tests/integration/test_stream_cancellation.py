@@ -11,8 +11,6 @@ from app.routing.service import RouterService
 
 
 class BlockingGateway:
-    """Fake gateway whose specialist stream never finishes (request is cancelled mid-flight)."""
-
     def __init__(self) -> None:
         self.generating = asyncio.Event()
 
@@ -63,5 +61,4 @@ async def test_cancelling_stream_preserves_asyncio_cancellation(tmp_path) -> Non
     assert len(sessions) == 1
     loaded = repository.get_session(sessions[0].id)
     assert loaded is not None
-    # The user's prompt is kept; no assistant row is invented for the interrupted turn.
     assert [message.role for message in loaded.messages] == ["user"]

@@ -1,12 +1,3 @@
-"""Deterministic consistency check for plain-number arithmetic statements in a model answer.
-
-Finds statements such as ``12 x 4 = 48`` or ``-3 + 5 = 2`` and recomputes them with a tiny
-whitelisted evaluator (no ``eval``). A failed check can replace the answer, so a false alarm is far
-worse than a missed mistake: a statement is only judged when it is clear where it starts and ends,
-and it is only flagged when every sensible reading of it is wrong. Algebra, units, functions,
-other number bases and prose are left alone.
-"""
-
 import ast
 import operator
 import re
@@ -32,13 +23,11 @@ _TOKEN = re.compile(
     r"|(?P<paren>[()])"
     r"|(?P<other>\S)"
 )
-# Words that introduce a calculation without being part of it ("so 3 + 4 = 7").
 _CONNECTIVES = frozenset(
     "so then and thus therefore hence is gives give get gets have has now where since because "
     "that means or but first next finally also compute calculate which yields".split()
 )
 _PLAIN_OPERATOR = str.maketrans({"×": "*", "·": "*", "⋅": "*", "∙": "*", "÷": "/", "−": "-"})
-# The rest of the line casts doubt on the statement: the answer itself says it is not true.
 _DOUBT = re.compile(
     r"^[^\n]{0,60}?(?:\?|≠|✗|❌|\b(?:false|incorrect|wrong|not|no|isn't|doesn't|contradict\w*|"
     r"approx\w*|round\w*|roughly|about|remainder|rem|r)\b)",
@@ -83,9 +72,8 @@ def _evaluate(node: ast.AST) -> float:
 
 
 def _plain(text: str) -> str:
-    """Rewrite Markdown emphasis, currency signs and common LaTeX as plain arithmetic."""
-    text = re.sub(r"```\w+[ \t]*\n.*?(?:```|\Z)", "\n", text, flags=re.S)  # real code, not working
-    text = re.sub(r"(?<=[\d)])\s*\*\*\s*(?=[\d(-])", "^", text)  # 2**3 is a power, **bold** is not
+    text = re.sub(r"```\w+[ \t]*\n.*?(?:```|\Z)", "\n", text, flags=re.S)
+    text = re.sub(r"(?<=[\d)])\s*\*\*\s*(?=[\d(-])", "^", text)
     text = re.sub(r"\*\*|__|`|\\[()\[\]]|\\(?:left|right|displaystyle)\b|\$|[₹€£¥&]", "", text)
     text = text.replace("\\\\", "\n").replace("{,}", ",")
     text = re.sub(r"\\[,;:! ]", "", text)
@@ -103,7 +91,6 @@ def _tokens(line: str) -> list[_Token]:
     result: list[_Token] = []
     for match in _TOKEN.finditer(line):
         kind, text = str(match.lastgroup), match.group()
-        # A lone "x" between spaced numbers is multiplication; in "3x" or "x + 2" it is a variable.
         if kind == "word" and text in "xX" and re.search(r"[\d)]\s+$", line[: match.start()]):
             if re.match(r"\s+[-\d(.]", line[match.end() :]):
                 kind, text = "op", "×"
@@ -112,7 +99,6 @@ def _tokens(line: str) -> list[_Token]:
 
 
 def _expression_before(line: str, tokens: list[_Token], equals: int) -> list[_Token] | None:
-    """The complete expression left of ``=``, or None when its start is not certain."""
     start, depth = equals, 0
     while start > 0 and tokens[start - 1].kind in {"number", "op", "paren"}:
         token = tokens[start - 1]
@@ -120,7 +106,7 @@ def _expression_before(line: str, tokens: list[_Token], equals: int) -> list[_To
             depth += 1
         elif token.text == "(":
             if depth == 0:
-                return tokens[start:equals]  # "(3 + 4 = 7)": the bracket opens the statement
+                return tokens[start:equals]
             depth -= 1
         start -= 1
     if depth or start == equals:
@@ -132,12 +118,10 @@ def _expression_before(line: str, tokens: list[_Token], equals: int) -> list[_To
     spaced = line[before.end : run[0].start] != ""
     if before.kind == "equals" or (before.kind == "word" and before.text.lower() in _CONNECTIVES):
         return run
-    # "Total: 3 + 4", "x = 2, 3 + 4" and "| 3 + 4" start a statement; "1:3", "2,5" and "x |" do not.
     return run if spaced and before.text in {",", ":", ";", ".", "|", "—", '"', "“"} else None
 
 
 def _readings(line: str, run: list[_Token]) -> list[float]:
-    """Every value the expression can sensibly mean; empty when it is not plain arithmetic."""
     parts: list[str] = []
     divided = False
     for index, token in enumerate(run):
@@ -146,24 +130,24 @@ def _readings(line: str, run: list[_Token]) -> list[float]:
         if token.kind == "number":
             text = text.replace(",", "")
             if re.match(r"0\d", text) or (previous and previous.text[-1] in "0123456789)"):
-                return []  # a date, a code or a mixed number such as "1 1/2"
+                return []
         elif text == "(" and previous and (previous.kind == "number" or previous.text == ")"):
             if divided:
-                return []  # 6 / 2(1 + 2) has two accepted answers
+                return []
             text = "*("
         divided = divided or text == "/"
         parts.append("**" if text == "^" else text)
     source = " ".join(parts)
     if source.count("**") > 1 and re.search(r"\*\* -? ?[\d.]+ \*\*", source):
-        return []  # stacked powers are written with two different conventions
+        return []
     if not re.search(r"[\d)] +(?:\*\*|[-+*/])", source):
-        return []  # a single number is not a calculation
+        return []
     candidates = [source]
     if parts[0] == "-":
         if re.match(r"- [\d.]+ \*\*", source):
-            candidates.append(re.sub(r"^- ([\d.]+)", r"(- \1)", source))  # -3² read as (-3)²
+            candidates.append(re.sub(r"^- ([\d.]+)", r"(- \1)", source))
         if not line[: run[0].start].strip() and line[run[0].end : run[0].end + 1].isspace():
-            candidates.append(source[1:].strip())  # "- 3 + 5 = 8" is a bullet, not minus three
+            candidates.append(source[1:].strip())
     values: list[float] = []
     for candidate in candidates:
         try:
@@ -174,13 +158,12 @@ def _readings(line: str, run: list[_Token]) -> list[float]:
 
 
 def _stated_values(stated: str, rest: str) -> list[tuple[float, float]]:
-    """(value, size of its last written digit) for each sensible reading of the result."""
     mantissa, _, exponent = stated.replace(",", "").lower().partition("e")
     decimals = len(mantissa.split(".", 1)[1]) if "." in mantissa else 0
     unit = 10.0 ** (int(exponent or 0) - decimals)
     value = float(stated.replace(",", ""))
     if re.match(r"\s*%", rest):
-        return [(value, unit), (value / 100, unit / 100)]  # 3 / 4 = 75%
+        return [(value, unit), (value / 100, unit / 100)]
     return [(value, unit)]
 
 
@@ -190,7 +173,7 @@ def _matches(expected: float, value: float, unit: float, stated: str) -> bool:
     if difference <= unit / 2 + rounding:
         return True
     if expected != round(expected) and difference < unit + rounding:
-        return True  # cut off instead of rounded: 2 / 3 = 0.66
+        return True
     zeros = len(stated.replace(",", "")) - len(stated.replace(",", "").rstrip("0"))
     return "." not in stated and zeros >= 3 and difference <= 0.5 * 10**zeros
 
@@ -224,7 +207,7 @@ def check_arithmetic(text: str) -> ArithmeticReport:
                 or re.match(r"[,.:]\d|\s*(?:[xyznπθ]\b|√)|[a-zA-Z]\b", rest)
                 and not re.match(r"[mNJWVAKCFgsL]\b", rest)
             ):
-                continue  # the right side goes on: "= 2 + 5", "= 8x", "= 3 1/2", "= 3:30"
+                continue
             if _DOUBT.match(rest):
                 continue
             values = _readings(line, run)

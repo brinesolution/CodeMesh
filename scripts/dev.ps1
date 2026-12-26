@@ -8,7 +8,6 @@ catch { Write-Host "Ollama is not running yet. CodeMesh starts, but it cannot an
 . "$PSScriptRoot\_common.ps1"
 $recordPath = "$root\.codemesh-processes.json"
 if (Test-Path $recordPath) {
-    # Only refuse to launch when a recorded process is genuinely still running; a stale record is discarded.
     $written = (Get-Item -LiteralPath $recordPath).LastWriteTimeUtc
     $recorded = $null
     try { $recorded = Get-Content -Raw $recordPath | ConvertFrom-Json } catch { }
@@ -27,15 +26,12 @@ foreach ($port in 8000, 5173) {
 }
 $uv = (Get-Command uv.exe -ErrorAction Stop).Source
 $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
-# The windows are hidden, so keep what the servers print. cmd does the redirecting: with
-# Start-Process -RedirectStandardOutput the servers would hold on to this script's own output.
 $logs = New-Item -ItemType Directory -Force "$root\.codemesh-logs"
 function Start-Server([string]$Name, [string]$Command, [string]$Folder) {
     $line = "/d /s /c `"$Command > `"$logs\$Name.log`" 2>&1`""
     Start-Process -FilePath $env:ComSpec -ArgumentList $line -WorkingDirectory $Folder -WindowStyle Hidden -PassThru
 }
 $backend = Start-Server "backend" "`"$uv`" run uvicorn app.main:app --host 127.0.0.1 --port 8000" "$root\backend"
-# --strictPort: on another port the browser would not be allowed to call the backend.
 $frontend = Start-Server "frontend" "`"$npm`" run dev -- --host 127.0.0.1 --port 5173 --strictPort" "$root\frontend"
 function Get-StartStamp([int]$ProcessId) { $s = Get-ProcessStartUtc -ProcessId $ProcessId; if ($s) { $s.ToString("o") } else { $null } }
 @{

@@ -13,7 +13,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** The backend's own explanation; a validation error (422) arrives as a list of field problems. */
 async function failureText(response: Response, fallback: string): Promise<string> {
   const generic = `${fallback} (${response.status})`;
   try {
@@ -24,12 +23,10 @@ async function failureText(response: Response, fallback: string): Promise<string
       if (problems.length > 0) return problems.join(" ");
     }
   } catch {
-    // Not JSON (for example a proxy error page); the generic text is all there is.
   }
   return generic;
 }
 
-/** `/health` answers 503 with the same body when the database is down, so read the body either way. */
 async function health(): Promise<RuntimeHealth> {
   const response = await fetch(`${API_BASE}/api/v1/health`);
   const payload = (await response.json()) as Partial<RuntimeHealth>;
@@ -63,7 +60,6 @@ export const api = {
     }),
   resetModels: () => request<ModelConfiguration>("/models/reset", { method: "POST" }),
   getSessionContext: (id: string) => request<SessionContext>(`/sessions/${id}/context`),
-  // Each change to the memory answers with the whole updated context.
   addNote: (id: string, category: MemoryKind, text: string) =>
     request<SessionContext>(`/sessions/${id}/context/memory`, { method: "POST", body: JSON.stringify({ category, text }) }),
   editNote: (id: string, noteId: string, text: string) =>

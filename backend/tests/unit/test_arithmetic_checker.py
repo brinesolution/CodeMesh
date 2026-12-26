@@ -1,5 +1,3 @@
-"""A false alarm replaces a correct answer, so correct maths must never be flagged."""
-
 import pytest
 
 from app.validation.arithmetic import check_arithmetic
@@ -9,7 +7,7 @@ CORRECT = [
     "−3 + 5 = 2",
     "So -3 + 5 = 2.",
     "x = -3 + 5 = 2",
-    "- 3 + 5 = 8",  # a bullet point
+    "- 3 + 5 = 8",
     "- -3 + 5 = 2",
     "* 3 + 5 = 8",
     "1. 3 + 5 = 8",

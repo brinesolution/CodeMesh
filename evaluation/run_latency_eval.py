@@ -49,7 +49,7 @@ def main() -> int:
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--warmup", type=int, default=1, help="Unmeasured rounds per specialist")
-    parser.add_argument("--output", default="evaluation/reports/latency_phase15.json")
+    parser.add_argument("--output", default="evaluation/reports/latency.json")
     args = parser.parse_args()
     try:
         validate_sampling(rounds=args.rounds, warmup=args.warmup)

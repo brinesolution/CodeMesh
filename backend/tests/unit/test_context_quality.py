@@ -19,7 +19,6 @@ def _setup(tmp_path, **settings_overrides):
 
 
 def _remember(service, session_id, items):
-    """items: (category, id, text) tuples applied through the real update path."""
     from app.context.schemas import MemoryChange
 
     service.apply_memory_update(
@@ -32,9 +31,6 @@ def _remember(service, session_id, items):
         router_model="m",
         source_text="remember these project details please",
     )
-
-
-# ---- relevance scoring ------------------------------------------------------------------------
 
 
 def test_tokenizer_drops_stopwords_and_splits_identifiers() -> None:
@@ -56,15 +52,11 @@ def test_best_matches_needs_real_overlap_not_one_common_word() -> None:
         "The deadline for the mobile launch is 15 December.",
         "Thanks, that works.",
     ]
-    assert best_matches("write a function for the parser", docs) == []  # only "function" shared
+    assert best_matches("write a function for the parser", docs) == []
     assert best_matches("when is the mobile launch deadline", docs) == [1]
-    # One distinctive identifier is enough on its own.
     assert best_matches(
         "rename calculate_acceleration", ["def calculate_acceleration(f, m): ..."]
     ) == [0]
-
-
-# ---- memory ranking ---------------------------------------------------------------------------
 
 
 def test_memory_is_ranked_by_relevance_then_category_and_packed_in_that_order(tmp_path) -> None:
@@ -89,8 +81,8 @@ def test_memory_is_ranked_by_relevance_then_category_and_packed_in_that_order(tm
         query="What is the budget for the project?",
     )
 
-    assert ranked[0].id == "f2"  # the lexical match outranks a higher-priority category
-    assert ranked[1].id == "c1"  # then constraints before loose facts/preferences
+    assert ranked[0].id == "f2"
+    assert ranked[1].id == "c1"
     assert {item.id for item in ranked} == {"f1", "f2", "c1", "p1"}
 
 
@@ -112,7 +104,7 @@ def test_many_memory_items_keep_only_relevant_or_high_priority_ones(tmp_path) ->
     )
 
     assert [item.id for item in ranked][:2] == ["needle", "c1"]
-    assert len(ranked) < 16  # the irrelevant trivia is pruned once there are many items
+    assert len(ranked) < 16
 
 
 def test_router_selected_ids_rank_first_but_do_not_filter_everything_else(tmp_path) -> None:
@@ -127,8 +119,8 @@ def test_router_selected_ids_rank_first_but_do_not_filter_everything_else(tmp_pa
         query="alpha",
     )
 
-    assert [item.id for item in ranked][0] == "b"  # the router's pick leads ...
-    assert {item.id for item in ranked} == {"a", "b"}  # ... without hiding the rest
+    assert [item.id for item in ranked][0] == "b"
+    assert {item.id for item in ranked} == {"a", "b"}
 
 
 @pytest.mark.parametrize(
@@ -148,11 +140,8 @@ def test_overview_requests_keep_all_memory_even_with_a_single_router_pick(tmp_pa
         query=text,
     )
 
-    assert len(ranked) == 15  # nothing pruned for a whole-picture request
+    assert len(ranked) == 15
     assert ranked[0].id == "d1"
-
-
-# ---- context assembly -------------------------------------------------------------------------
 
 
 def test_long_summary_cannot_starve_recent_turns(tmp_path) -> None:
@@ -174,7 +163,7 @@ def test_long_summary_cannot_starve_recent_turns(tmp_path) -> None:
         session_id, 2000, "next", ContextAnalysis(requires_history=True)
     )
 
-    assert len(package.summary) <= 700  # 35% of the 2000-char budget
+    assert len(package.summary) <= 700
     assert [m["content"] for m in package.recent_messages][-1] == "answer 2"
 
 
@@ -210,7 +199,7 @@ def test_older_relevant_messages_are_recalled_outside_the_recent_window(tmp_path
         role="assistant",
         content="```python\ndef calculate_acceleration(force, mass):\n    return force / mass\n```",
     )
-    for i in range(6):  # push those turns out of the 2-turn recent window
+    for i in range(6):
         repository.add_message(
             session_id, role="user", content=f"What is the capital of country {i}?"
         )
@@ -272,9 +261,6 @@ def test_trivial_replies_never_trigger_recall(tmp_path, trivial) -> None:
     assert package.recalled_messages == []
 
 
-# ---- round 2: pending work -------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -311,7 +297,6 @@ def test_open_tasks_survive_pruning_and_are_boosted_for_remaining_work(tmp_path)
     assert [item.id for item in ranked][:2] == ["t1", "t2"] or {"t1", "t2"} <= {
         item.id for item in ranked[:3]
     }
-    # Even for an unrelated request, pending work is never pruned as noise.
     unrelated = service.memory_items_for_context(
         service.get(session_id),
         ContextAnalysis(requires_history=True),

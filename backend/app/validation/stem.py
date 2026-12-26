@@ -5,7 +5,6 @@ from app.validation.base import ValidationResult
 
 
 def validate_stem_response(prompt: str, response: str) -> ValidationResult:
-    """Deterministic checks only: recompute stated arithmetic and the simple force/mass case."""
     arithmetic = check_arithmetic(response)
     if arithmetic.mismatches:
         return ValidationResult(

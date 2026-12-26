@@ -40,8 +40,6 @@ from .schemas import (
 
 
 class ContextMeshService:
-    """Map one selected session into safe, read-only visualizer data."""
-
     _PREVIEW_CHARS = 420
     _MAX_MESSAGES = 240
 
@@ -63,7 +61,6 @@ class ContextMeshService:
             return None
         context_row = self.repository.get_session_context(session_id)
         state = self._context_state(session_id, context_row)
-        # Bounded read: first/last window of the session plus the true total.
         messages, total_messages = self.repository.message_window(
             session_id, head=20, tail=self._MAX_MESSAGES - 20
         )
@@ -366,7 +363,6 @@ class ContextMeshService:
                     node_id=f"memory-{event.memory_id}",
                 )
             )
-        # A context run is stored together with its answer, but the question was sent before it.
         answered_at = {message.id: message.created_at for message in messages}
         for run in runs:
             events.append(
@@ -389,7 +385,6 @@ class ContextMeshService:
                     node_id=f"context-package-{run.id}",
                 )
             )
-        # The summary is written after the answer, so its time comes from the maintenance run.
         summary_runs = [run for run in maintenance_runs if run.summary_status == "updated"]
         covered = f"It now covers messages up to #{state.summary_through_message_id}."
         for summary_run in summary_runs:
@@ -418,7 +413,6 @@ class ContextMeshService:
                     node_id="summary",
                 )
             )
-        # Within one moment, the question goes before the answer it led to.
         return sorted(
             events, key=lambda item: (item.created_at, item.type != "CONTEXT_BUILT", item.id)
         )
@@ -565,7 +559,6 @@ class ContextMeshService:
 
     @staticmethod
     def _expert_name(route: str) -> str:
-        # A stored route is plain text; an unknown one must not take the whole view down.
         expert = EXPERTS.get(route)
         return expert.display_name if expert else route.title()
 

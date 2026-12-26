@@ -11,7 +11,6 @@ function iconFor(type: string): LucideIcon {
   return type.startsWith("MEMORY_") ? Brain : MessageSquare;
 }
 
-/** Everything that happened in the chat, newest first and grouped by day. */
 export function ContextTimeline({ events, onShowMessage }: Props) {
   if (events.length === 0) return <div className="mesh-empty"><h3>Nothing has happened yet</h3><p>Messages, notes and summaries appear here in the order they were made.</p></div>;
   const days = new Map<string, MeshTimelineEvent[]>();

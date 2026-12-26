@@ -1,5 +1,3 @@
-"""The rolling summary, memory and rebuild must never lose what was already stored."""
-
 import asyncio
 
 import pytest
@@ -55,7 +53,7 @@ async def test_a_failed_summary_keeps_the_old_one_and_retries_the_same_messages(
     assert state.summary_through_message_id == first
     assert app.repository.list_maintenance_runs(session_id)[-1].summary_status == "failed"
 
-    app.gateway.summary_json = GOOD  # the model recovers: nothing was skipped in between
+    app.gateway.summary_json = GOOD
     await app.send("One more question please", session_id)
     await app.settle(session_id)
     summarizer_input = next(
@@ -105,9 +103,6 @@ async def test_a_backlog_is_summarized_in_pieces_that_fit_the_model(chat_app) ->
     assert sum(len(line) for line in batch.lines) < 3 * app.settings.structured_num_ctx
 
 
-# ---- rebuild -----------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("broken", ["summary_json", "memory_json"])
 async def test_a_failed_rebuild_changes_nothing(chat_app, broken) -> None:
     app = chat_app(context_turns=1, summary_trigger_turns=2)
@@ -150,9 +145,6 @@ async def test_rebuild_is_refused_while_the_chat_is_answering(chat_app) -> None:
         await app.orchestrator.rebuild_context(session_id)
 
 
-# ---- stored memory -----------------------------------------------------------------------------
-
-
 async def test_memory_limits_above_the_defaults_do_not_erase_memory(chat_app) -> None:
     app = chat_app(memory_max_facts=60)
     session_id = app.repository.create_session().id
@@ -191,7 +183,7 @@ async def test_an_unusable_model_reply_stores_nothing(chat_app) -> None:
 async def test_rebuild_waits_out_running_maintenance(chat_app) -> None:
     app = chat_app(context_turns=1, summary_trigger_turns=2)
     session_id = _long_chat(app)
-    await app.send("A new question here", session_id)  # maintenance is now queued
+    await app.send("A new question here", session_id)
     await app.orchestrator.rebuild_context(session_id)
     await asyncio.sleep(0)
     state = app.orchestrator.context_memory.get(session_id)

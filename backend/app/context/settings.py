@@ -11,8 +11,6 @@ from app.persistence.repository import ChatRepository
 
 
 class ContextSettingsService:
-    """Owns durable context-intelligence preferences and effective state."""
-
     SETTING_KEY = "context_intelligence"
 
     def __init__(self, repository: ChatRepository) -> None:

@@ -1,5 +1,3 @@
-"""What the chat remembers must be something the user really stated as lasting."""
-
 import pytest
 
 from app.config import Settings
@@ -158,7 +156,6 @@ def test_moving_the_deadline_also_moves_it_in_the_goal(tmp_path) -> None:
         "Change the launch date: the beta now launches on 1 March instead.",
     ):
         message = repository.add_message(session.id, role="user", content=text)
-        # What the small model proposes: every sentence about the user, sorted into a kind.
         proposed = [
             MemoryChange(category="decisions", text=item) for item in candidate_sentences(text)
         ]

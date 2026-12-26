@@ -63,7 +63,6 @@ def test_session_history_cursor_uses_timestamp_and_id_order_with_backdated_rows(
     repository = app.state.repository
     session = repository.create_session()
     base = datetime(2025, 1, 1, 12, 0, 0)
-    # IDs increase while timestamps move backward and tie, so ID-only paging skips rows.
     rows = [
         ("id-1-time-1", base + timedelta(seconds=1)),
         ("id-2-time-3", base + timedelta(seconds=3)),
@@ -149,7 +148,6 @@ def test_prompt_limit_comes_from_settings_not_a_hardcoded_schema_cap(tmp_path) -
             "/api/v1/chat/stream", json={"message": "x" * 50001, "mode": "coding"}
         )
 
-    # Above the configured 12,000-char limit: a typed in-stream error, not a schema rejection.
     assert over_setting.status_code == 200
     assert "INPUT_TOO_LONG" in over_setting.text
     assert over_ceiling.status_code == 422

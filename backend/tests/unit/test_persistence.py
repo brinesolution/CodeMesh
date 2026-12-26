@@ -104,7 +104,6 @@ def test_bounded_history_queries_load_only_what_they_need(tmp_path) -> None:
     assert repository.count_user_messages(other.id) == 1
     assert [m.id for m in repository.messages_after(session.id, ids[7])] == ids[8:]
     assert len(repository.messages_after(session.id, None)) == 12
-    # Most recent N user messages, oldest first; other sessions never leak in.
     assert repository.user_message_contents(session.id, limit=3) == ["u3", "u4", "u5"]
 
 

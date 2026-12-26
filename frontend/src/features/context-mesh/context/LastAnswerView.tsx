@@ -8,7 +8,6 @@ interface Props { sent: MeshContextPackage | null; maintenance: MeshMaintenance 
 const WORK_STATUS: Record<string, string> = { updated: "Updated", fallback: "Updated by the built-in rules", empty: "Nothing to keep", skipped: "Nothing to keep", not_due: "Not needed yet", disabled: "Switched off", failed: "Failed", cancelled: "Stopped" };
 const workStatus = (value: string | null) => (value ? WORK_STATUS[value] ?? value.replaceAll("_", " ") : "Not recorded");
 
-/** The full text the model was given for the newest answer. */
 export function LastAnswerView({ sent, maintenance }: Props) {
   if (!sent) return <div className="mesh-empty"><h3>No answer yet</h3><p>Ask something, and everything the model was given for it can be read here.</p></div>;
   const expert = asMode(sent.expert);

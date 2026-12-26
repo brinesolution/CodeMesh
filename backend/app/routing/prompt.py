@@ -1,6 +1,3 @@
-# Tried against about 15 other wordings with qwen3:0.6b. Small routers are very sensitive to this
-# text, even to the order of the labels, so measure with evaluation/run_routing_eval.py before and
-# after any edit. None of the examples may appear in the evaluation sets.
 _EXAMPLES = """How do I ask my boss for a day off? -> conversation
 Why do leaves change colour in autumn? -> stem
 What does npm install do? -> coding
@@ -42,7 +39,6 @@ Examples:
 Reply with JSON only:
 {{"expert":"conversation|stem|coding","confidence":0.0-1.0,"reason":"a few words"}}"""
 
-# Ollama constrains the reply to this shape, so a small model cannot invent a fourth expert.
 ROUTE_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {

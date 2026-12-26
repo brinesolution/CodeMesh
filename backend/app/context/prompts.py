@@ -17,8 +17,6 @@ TOPIC_SCHEMA: dict[str, object] = {
     "required": ["topic"],
 }
 
-# One sentence per call. Measured with qwen3:0.6b on 15 sentences worth remembering: sorting single
-# sentences kept all 15, while asking for a list of notes from the whole message kept 6.
 MEMORY_KIND_SYSTEM_PROMPT = """Sort one sentence that a user wrote to an assistant. \
 Is it worth remembering in later chats?
 

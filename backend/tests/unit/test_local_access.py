@@ -39,7 +39,6 @@ def test_local_names_work(client, host) -> None:
 def test_another_website_cannot_change_anything(client, origin) -> None:
     session = client.post("/api/v1/sessions", json={}).json()
 
-    # A plain-text POST and a DELETE without a body: the first needs no preflight at all.
     created = client.post(
         "/api/v1/sessions", content="{}", headers={"Origin": origin, "Content-Type": "text/plain"}
     )

@@ -8,7 +8,6 @@ interface Props {
   sessions: SessionSummary[];
   activeId: string | null;
   open: boolean;
-  /** The backend cannot be reached, so an empty list does not mean there are no chats. */
   offline?: boolean;
   onNew: () => void;
   onSelect: (id: string) => void;
@@ -16,7 +15,6 @@ interface Props {
   onClose: () => void;
 }
 
-/** A search box for three chats is clutter. */
 const FILTER_FROM = 8;
 
 export function Sidebar({ sessions, activeId, open, offline = false, onNew, onSelect, onDelete, onClose }: Props) {

@@ -1,18 +1,10 @@
-"""Small deterministic lexical relevance scoring (BM25-style) used for memory and recall.
-
-No embeddings or extra dependencies: documents are tokenized into lowercase words (identifiers
-such as ``calculate_acceleration`` also contribute their parts), common words are ignored, and a
-document scores by the rarity-weighted overlap with the query, so a match on an unusual term
-("Java", "9.80665", "calculate_acceleration") outweighs a match on a common one.
-"""
-
 import math
 import re
 from collections import Counter
 from collections.abc import Sequence
 
 _WORD = re.compile(r"[a-z0-9]+(?:[._'-][a-z0-9]+)*")
-_LARGE_HISTORY = 8  # candidates needed before "appears in only one" is meaningful
+_LARGE_HISTORY = 8
 _STOPWORDS = frozenset(
     """a an and are as at be but by can do does for from had has have how i if in into is it its
     me my no not of on or our so than that the their them then there these they this those to
@@ -24,7 +16,6 @@ _STOPWORDS = frozenset(
 
 
 def tokenize(text: str) -> list[str]:
-    """Lowercase informative tokens; compound identifiers also yield their parts."""
     tokens: list[str] = []
     for word in _WORD.findall(text.lower()):
         parts = re.split(r"[._'-]", word)
@@ -37,7 +28,6 @@ def tokenize(text: str) -> list[str]:
 
 
 def score_documents(query: str, documents: Sequence[str]) -> list[float]:
-    """BM25-style relevance of each document to ``query``; 0.0 means no informative overlap."""
     query_terms = set(tokenize(query))
     if not query_terms or not documents:
         return [0.0] * len(documents)
@@ -68,18 +58,10 @@ def score_documents(query: str, documents: Sequence[str]) -> list[float]:
 
 
 def overlap_count(query: str, text: str) -> int:
-    """How many distinct informative query terms appear in ``text``."""
     return len(set(tokenize(query)) & set(tokenize(text)))
 
 
 def best_matches(query: str, documents: Sequence[str], *, limit: int = 3) -> list[int]:
-    """Indices of the documents genuinely relevant to ``query``, best first.
-
-    A document qualifies when it shares at least two informative terms with the query, or one
-    *distinctive* term that appears in exactly one candidate: an identifier- or number-like token
-    (contains a digit or underscore), or - only in a larger history, where "appears once" actually
-    means something - a long word. A lone shared common word such as "function" never qualifies.
-    """
     query_terms = set(tokenize(query))
     if not query_terms or not documents:
         return []
@@ -100,7 +82,7 @@ def best_matches(query: str, documents: Sequence[str], *, limit: int = 3) -> lis
         shared = query_terms & tokens
         if len(shared) >= 2 or any(distinctive(term) for term in shared):
             qualified.append((scores[index], index))
-    qualified.sort(key=lambda item: (-item[0], -item[1]))  # ties: prefer the newer message
+    qualified.sort(key=lambda item: (-item[0], -item[1]))
     return [index for _, index in qualified[:limit]]
 
 
@@ -113,7 +95,6 @@ _PENDING_WORK = re.compile(
 
 
 def references_pending_work(text: str) -> bool:
-    """Does the request ask about remaining, planned, or still-to-do work?"""
     return bool(_PENDING_WORK.search(text))
 
 
@@ -126,5 +107,4 @@ _OVERVIEW = re.compile(
 
 
 def references_overview(text: str) -> bool:
-    """Does the request need the whole picture (a summary, recap, or specification)?"""
     return bool(_OVERVIEW.search(text))

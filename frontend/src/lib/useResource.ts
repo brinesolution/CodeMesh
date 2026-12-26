@@ -3,21 +3,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export interface Resource<T> {
   data: T | null;
   error: string | null;
-  /** A load or a change is running. */
   busy: boolean;
   refresh: () => Promise<boolean>;
-  /** Run a change whose answer is the new data. Resolves to whether it worked; a failure keeps the old data. */
   run: (action: () => Promise<T>) => Promise<boolean>;
 }
 
-/** Something the backend owns: loaded while `active`, changed by requests that answer with the new state. */
 export function useResource<T>(load: () => Promise<T>, active = true): Resource<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const loadRef = useRef(load);
   loadRef.current = load;
-  // Only the newest request may write; an older one that answers late is ignored.
   const sequence = useRef(0);
 
   const run = useCallback(async (action: () => Promise<T>) => {

@@ -17,6 +17,6 @@ describe("ChatView while an answer streams in", () => {
 
     for (let token = 0; token < 20; token += 1) rerender(view("a".repeat(token + 2)));
 
-    expect(renders.count).toBe(20); // it was 1,020 when every token re-rendered every message
+    expect(renders.count).toBe(20);
   });
 });

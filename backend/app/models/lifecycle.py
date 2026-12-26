@@ -7,14 +7,11 @@ from app.telemetry.system import free_ram_percent
 
 logger = logging.getLogger(__name__)
 
-# How long Windows may take to hand back the memory of a model that was just unloaded.
 RELEASE_WAIT_SECONDS = 3.0
 RELEASE_POLL_SECONDS = 0.25
 
 
 class ModelLifecycle:
-    """Tracks which specialist answers, and unloads models when that is asked for or needed."""
-
     def __init__(
         self,
         gateway: ModelGateway,
@@ -25,7 +22,6 @@ class ModelLifecycle:
         free_ram: Callable[[], float] = free_ram_percent,
     ) -> None:
         self.gateway = gateway
-        # Models that must stay resident (the router); never unload them as a "previous specialist".
         self._protected_models = protected_models or (lambda: set())
         self._unload_previous = unload_previous
         self._min_free_ram_percent = min_free_ram_percent
@@ -44,19 +40,13 @@ class ModelLifecycle:
             previous, self._active_specialist = self._active_specialist, model
             idle = self._used_specialists - self._protected_models() - {model}
             self._used_specialists.add(model)
-            if not self._is_short():  # else make room before another model loads
+            if not self._is_short():
                 idle &= {previous} if self._unload_previous else set()
             for other in sorted(idle):
                 if await self._unload(other):
                     self._used_specialists.discard(other)
 
     async def release_memory(self, busy: Callable[[], bool] = lambda: False) -> list[str]:
-        """Unload idle models while the computer is short of RAM; returns what was unloaded.
-
-        A loaded model keeps a copy of past prompts in RAM, up to 8 GB for each model, for as long
-        as it stays loaded. The model that will be missed least goes first, and the work stops as
-        soon as there is enough free RAM or somebody sends a message.
-        """
         if self._releasing or not self._is_short():
             return []
         self._releasing = True
@@ -95,7 +85,7 @@ class ModelLifecycle:
     async def _unload(self, model: str) -> bool:
         try:
             await self.gateway.unload(model)
-        except Exception as exc:  # lifecycle cleanup must not break a request
+        except Exception as exc:
             logger.warning("model_unload_failed model=%s error=%s", model, exc)
             return False
         return True

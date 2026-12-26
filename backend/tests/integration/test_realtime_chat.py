@@ -15,8 +15,6 @@ ROUTE = '{"expert":"conversation","confidence":1,"reason":"chat"}'
 
 
 class HoldingGateway:
-    """Streams ``first_token`` then waits on ``release`` (or raises) so tests control timing."""
-
     def __init__(self, first_token: str | None = "Partial", fail_after_token: bool = False):
         self.first_token = first_token
         self.fail_after_token = fail_after_token
@@ -78,7 +76,6 @@ async def test_second_request_for_a_busy_session_is_rejected_not_interleaved(tmp
 
     assert [event["type"] for event in second] == ["error"]
     assert second[0]["data"]["code"] == "SESSION_BUSY"
-    # The rejected request wrote nothing: no orphan user message from the second send.
     assert [m.content for m in repository.get_session(session_id).messages] == ["First question"]
     gateway.release.set()
     events = await asyncio.wait_for(first, timeout=5)
@@ -108,16 +105,16 @@ async def test_a_different_session_is_not_blocked(tmp_path) -> None:
 
 async def test_resend_right_after_stop_waits_for_the_old_stream_to_wind_down(tmp_path) -> None:
     gateway = HoldingGateway()
-    orchestrator, repository = _build(tmp_path, gateway)  # default 3 s grace
+    orchestrator, repository = _build(tmp_path, gateway)
     session_id = repository.create_session().id
     first = asyncio.create_task(
         _drain(orchestrator, message="Question", mode="conversation", session_id=session_id)
     )
     await asyncio.wait_for(gateway.entered.wait(), timeout=5)
-    gateway.release.set()  # the replacement stream will complete normally
+    gateway.release.set()
 
-    first.cancel()  # Stop ...
-    second = await asyncio.wait_for(  # ... immediately followed by Resend
+    first.cancel()
+    second = await asyncio.wait_for(
         _drain(orchestrator, message="Question", mode="conversation", session_id=session_id),
         timeout=5,
     )
@@ -138,7 +135,7 @@ async def test_claim_is_released_after_completion_and_after_errors(tmp_path) -> 
     second = await _drain(orchestrator, message="b", mode="conversation", session_id=session_id)
 
     assert first[-1]["data"]["code"] == "OLLAMA_UNAVAILABLE"
-    assert second[-1]["data"]["code"] == "OLLAMA_UNAVAILABLE"  # not SESSION_BUSY
+    assert second[-1]["data"]["code"] == "OLLAMA_UNAVAILABLE"
     assert orchestrator._active_streams == set()  # noqa: SLF001
     await orchestrator.shutdown()
 
@@ -151,7 +148,7 @@ async def test_stopping_mid_answer_keeps_the_partial_answer(tmp_path) -> None:
         _drain(orchestrator, message="Explain", mode="conversation", session_id=session_id)
     )
     await asyncio.wait_for(gateway.entered.wait(), timeout=5)
-    await asyncio.sleep(0.05)  # let the first token be consumed
+    await asyncio.sleep(0.05)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -200,9 +197,6 @@ async def test_the_next_turn_sees_the_interrupted_answer_in_context(tmp_path) ->
     await orchestrator.shutdown()
 
 
-# ---- heartbeat ---------------------------------------------------------------------------------
-
-
 async def _slow_source(delays):
     for index, delay in enumerate(delays):
         await asyncio.sleep(delay)
@@ -215,7 +209,7 @@ async def test_heartbeat_fills_quiet_gaps_without_reordering_events() -> None:
     types = [e["type"] for e in events]
     assert types.count("heartbeat") >= 2
     assert [e["data"]["text"] for e in events if e["type"] == "token"] == ["0", "1"]
-    assert types[-1] == "token"  # no trailing heartbeat after the source finished
+    assert types[-1] == "token"
 
 
 async def test_fast_streams_get_no_heartbeats() -> None:
@@ -255,7 +249,7 @@ async def test_closing_the_heartbeat_stream_closes_the_source() -> None:
 
 async def test_failure_after_the_final_answer_is_saved_does_not_duplicate_it(tmp_path) -> None:
     class LateFailureGateway(HoldingGateway):
-        async def health(self):  # called after the answer is stored, while closing the stream
+        async def health(self):
             raise RuntimeError("telemetry exploded")
 
     gateway = LateFailureGateway(first_token="Complete answer.")

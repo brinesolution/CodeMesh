@@ -1,2 +1,0 @@
-"""Specialist expert definitions."""
-

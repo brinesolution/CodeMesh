@@ -8,12 +8,6 @@ logger = logging.getLogger(__name__)
 
 
 class ModelAssignments:
-    """Keeps the models chosen in Settings, so they survive a restart.
-
-    Only roles the user changed are stored. The others keep following the configuration, so
-    editing ``.env`` still works for them.
-    """
-
     SETTING_KEY = "model_assignments"
 
     def __init__(self, repository: ChatRepository, registry: ModelRegistry) -> None:

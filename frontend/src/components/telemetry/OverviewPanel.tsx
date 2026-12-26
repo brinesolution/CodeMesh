@@ -21,7 +21,6 @@ function Values({ rows }: { rows: Array<[label: string, value: string | null | u
 }
 
 export function OverviewPanel({ lastAnswer }: { lastAnswer?: ChatMessage }) {
-  /** undefined: not asked yet; null: the backend did not answer. */
   const [system, setSystem] = useState<SystemSnapshot | null | undefined>(undefined);
   useEffect(() => {
     let current = true;

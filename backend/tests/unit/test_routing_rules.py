@@ -1,5 +1,3 @@
-"""The words of a request may support the router, but must not overrule a correct answer."""
-
 import json
 
 import pytest
@@ -12,7 +10,6 @@ from app.routing.rules import rule_route, strong_evidence
 from app.routing.schema import ExpertRoute
 from app.routing.service import RouterService
 
-# Everyday requests on purpose full of words that also belong to another specialist.
 PROMPTS = {
     "conversation": [
         "What is the dress code for a wedding?",

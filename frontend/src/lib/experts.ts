@@ -2,7 +2,6 @@ import { Braces, MessageCircle, Sigma, Split, type LucideIcon } from "lucide-rea
 
 import type { Mode } from "../api/types";
 
-/** How each answering mode looks everywhere. Its colour comes from `data-expert` in tokens.css. */
 export const EXPERTS: Record<Mode, { label: string; icon: LucideIcon; hint: string }> = {
   auto: { label: "Auto", icon: Split, hint: "The router picks the expert for each question" },
   conversation: { label: "Conversation", icon: MessageCircle, hint: "Explaining, planning and writing" },

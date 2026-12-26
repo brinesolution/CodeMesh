@@ -10,22 +10,14 @@ const HighlightedCode = lazy(() => import("./HighlightedCode"));
 
 interface Props { content: string; }
 
-// A fence that is still being written has no end yet and runs to the end of the text.
 const fencedCodePattern = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$))/g;
 
-// Inline code, display math, an escaped dollar, real inline math, or any other dollar sign.
 const dollarPattern = /(`+)[\s\S]*?\1(?!`)|\$\$[\s\S]*?\$\$|\\\$|\$(?=[^\s$])(?:\\.|[^$\\\n]|\n(?!\s*\n))*?(?<=\S)\$(?![\d$])|\$/g;
 
-/** Keep "$5 and $10" as money. Same rule as Pandoc: the opening dollar has text right after it, the
- * closing one has text right before it and no digit after it. Every other dollar is a plain sign.
- */
 function escapeCurrency(text: string) {
   return text.replace(dollarPattern, (match) => (match === "$" ? "\\$" : match));
 }
 
-/** Convert the bracket delimiters commonly emitted by local models to remark-math syntax.
- * Fenced code is kept untouched so examples containing LaTeX remain code.
- */
 function normalizeMathDelimiters(content: string) {
   return content
     .split(fencedCodePattern)
@@ -46,7 +38,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
       await navigator.clipboard.writeText(value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
-    } catch { /* The browser refused clipboard access; leave the button unchanged. */ }
+    } catch {}
   };
   return (
     <div className="code-block">
@@ -65,7 +57,6 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
 }
 
 const components: Components = {
-  // Every fenced block arrives as <pre><code>, with or without a language.
   pre({ children }) {
     const code = Children.toArray(children)[0];
     if (!isValidElement<{ className?: string; children?: ReactNode }>(code)) return <pre>{children}</pre>;
@@ -73,7 +64,6 @@ const components: Components = {
     return <CodeBlock language={language} value={String(code.props.children ?? "").replace(/\n$/, "")} />;
   },
   a({ children, node: _node, ...props }) { return <a {...props} target="_blank" rel="noreferrer noopener">{children}</a>; },
-  // Loading an image would contact another server from a local-only app, so it stays a link.
   img({ src, alt }) { return src ? <a href={String(src)} target="_blank" rel="noreferrer noopener">Image: {alt || String(src)}</a> : <>{alt}</>; },
   table({ children }) { return <div className="table-scroll"><table>{children}</table></div>; },
 };

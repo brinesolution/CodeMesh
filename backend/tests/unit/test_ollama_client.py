@@ -1,5 +1,3 @@
-"""The Ollama client against a scripted HTTP transport (no Ollama needed)."""
-
 import json
 import math
 

@@ -33,7 +33,6 @@ function AnswerNotice({ validation, onContinue }: { validation?: ValidationData;
   );
 }
 
-/** One message. Memoized: a chat re-renders with every streamed token, its finished messages should not. */
 export const MessageBubble = memo(function MessageBubble({ message, routerModel, onRegenerate, onContinue }: Props) {
   return message.role === "assistant"
     ? <Answer message={message} routerModel={routerModel} onRegenerate={onRegenerate} onContinue={onContinue} />
@@ -56,7 +55,7 @@ function Answer({ message, routerModel, onRegenerate, onContinue }: Props) {
       await navigator.clipboard.writeText(message.content);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
-    } catch { /* The browser refused clipboard access; leave the button unchanged. */ }
+    } catch {}
   };
 
   return (

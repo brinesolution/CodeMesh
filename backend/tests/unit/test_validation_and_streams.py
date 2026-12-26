@@ -8,8 +8,6 @@ from app.validation.arithmetic import check_arithmetic
 from app.validation.code import validate_python_response
 from app.validation.stem import validate_stem_response
 
-# ---- arithmetic validator ---------------------------------------------------------------------
-
 
 def test_arithmetic_accepts_correct_statements_and_rounding() -> None:
     report = check_arithmetic("12 x 4 = 48, then 20 / 5 = 4 and 22 / 7 = 3.14 and 2^3 = 8.")
@@ -26,11 +24,11 @@ def test_arithmetic_flags_wrong_statement_with_computed_value() -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "0x10 = 16 in hex",  # hex literal is not multiplication
-        "3 + 4 = 2 + 5 is false as an equality of expressions",  # right side is an expression
-        "3x + 2 = 8, so x = 2",  # algebra
-        "Version 1.2.3 = latest",  # not arithmetic
-        "2 + 3 = 5 m/s^2",  # units after the result are fine and correct anyway
+        "0x10 = 16 in hex",
+        "3 + 4 = 2 + 5 is false as an equality of expressions",
+        "3x + 2 = 8, so x = 2",
+        "Version 1.2.3 = latest",
+        "2 + 3 = 5 m/s^2",
     ],
 )
 def test_arithmetic_ignores_non_arithmetic_text(text: str) -> None:
@@ -58,17 +56,11 @@ def test_stem_validator_is_not_applicable_without_checkable_statements() -> None
     )
 
 
-# ---- python validator -------------------------------------------------------------------------
-
-
 def test_python_validator_recognises_py_fences_and_reports_the_reason() -> None:
     result = validate_python_response("```py\ndef broken(:\n    pass\n```")
     assert result.status == "invalid"
     assert "line 1" in (result.detail or "")
     assert validate_python_response("```py\nx = 1\n```").status == "valid"
-
-
-# ---- think filter -----------------------------------------------------------------------------
 
 
 def _run(chunks: list[str]) -> str:
@@ -89,9 +81,6 @@ def test_think_filter_keeps_literal_angle_brackets_and_drops_unterminated_reason
     assert _run(["plain text"]) == "plain text"
 
 
-# ---- lifecycle --------------------------------------------------------------------------------
-
-
 class _Gateway:
     def __init__(self) -> None:
         self.unloaded: list[str] = []
@@ -106,14 +95,11 @@ async def test_lifecycle_never_unloads_the_router_model() -> None:
         gateway, protected_models=lambda: {"qwen3:1.7b"}, unload_previous=True
     )
 
-    await lifecycle.prepare_specialist("qwen3:1.7b")  # router model doubling as a specialist
+    await lifecycle.prepare_specialist("qwen3:1.7b")
     await lifecycle.prepare_specialist("qwen2.5-coder:3b")
     await lifecycle.prepare_specialist("smollm2:1.7b")
 
     assert gateway.unloaded == ["qwen2.5-coder:3b"]
-
-
-# ---- specialist prompt layout -----------------------------------------------------------------
 
 
 def test_specialist_prompt_layout_background_up_front_focus_next_to_the_request() -> None:
@@ -132,7 +118,6 @@ def test_specialist_prompt_layout_background_up_front_focus_next_to_the_request(
     messages = package.to_messages("SYSTEM")
     roles = [message["role"] for message in messages]
 
-    # One background block before the dialogue; goal + history right before the request.
     assert roles == ["system", "system", "user", "assistant", "system", "user"]
     background = messages[1]["content"]
     assert "SESSION SUMMARY" in background and "Language = Java 21" in background
@@ -159,9 +144,6 @@ def test_dialogue_roles_alternate_even_with_focus_blocks() -> None:
 def test_specialist_prompt_without_context_is_just_system_and_user() -> None:
     messages = SpecialistContext(current_message="Hello").to_messages("SYSTEM")
     assert [message["role"] for message in messages] == ["system", "user"]
-
-
-# ---- routing guardrail rules ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

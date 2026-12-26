@@ -440,8 +440,6 @@ def test_empty_router_update_handles_gravity_constant_and_degree_symbol_tasks(tm
     repository = ChatRepository(settings)
     session_id = repository.create_session().id
     service = ContextMemoryService(repository, settings)
-    # In a real turn the analysis step records the session topic before memory is updated; the
-    # projectile domain rules only run for a projectile topic.
     service.record_analysis(session_id, ContextAnalysis(topic="projectile motion"), "qwen3:0.6b")
 
     state = service.apply_memory_update(

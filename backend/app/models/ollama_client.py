@@ -23,7 +23,6 @@ from app.models.gateway import (
 
 
 def _runtime_error(detail: str, status_code: int | None = None) -> CodeMeshError:
-    """Translate an error reported by Ollama itself (it is reachable, so never "not running")."""
     lowered = detail.lower()
     if status_code == 404 or ("model" in lowered and "not found" in lowered):
         return ModelNotInstalled("The requested Ollama model is not installed.")
@@ -52,7 +51,6 @@ class OllamaClient(ModelGateway):
         self.timeout = httpx.Timeout(settings.ollama_timeout_seconds, connect=5.0)
         self.settings = settings
         self._transport = transport
-        # Models whose runtime rejected the `think` switch; it is not sent to them again.
         self._no_think_switch: set[str] = set()
 
     def _client(self, timeout: httpx.Timeout | float) -> httpx.AsyncClient:
@@ -66,7 +64,6 @@ class OllamaClient(ModelGateway):
         return {**body, "think": think}
 
     def _rejected_think(self, body: dict[str, object], response: httpx.Response) -> bool:
-        """True (and remembered) when the only problem is a runtime that lacks the switch."""
         if (
             "think" in body
             and response.status_code == 400
@@ -108,14 +105,10 @@ class OllamaClient(ModelGateway):
         messages: list[dict[str, str]],
         structured: bool | dict[str, object] = False,
     ) -> GenerationResult:
-        """One complete reply; ``structured`` asks for JSON, optionally matching a JSON schema."""
         body: dict[str, object] = {
             "model": model,
             "messages": messages,
             "stream": False,
-            # Structured calls are the router/context-intelligence calls: keep that model warm
-            # longer. (Keyed on the call type, not a hard-coded model name, because the router
-            # model is runtime-configurable.)
             "keep_alive": "10m" if structured else "5m",
             "options": {
                 "temperature": 0.15 if structured else 0.55,
@@ -131,8 +124,6 @@ class OllamaClient(ModelGateway):
             if choice is not None:
                 body["logprobs"] = True
                 body["top_logprobs"] = 8
-            # Hidden reasoning made one routing call take 33 s instead of 0.8 s, and the JSON
-            # format leaves no room for it anyway.
             body = self._with_think(body, False)
         try:
             async with self._client(self.timeout) as client:
@@ -172,11 +163,6 @@ class OllamaClient(ModelGateway):
         messages: list[dict[str, str]],
         options: GenerationOptions | None = None,
     ) -> AsyncIterator[StreamChunk]:
-        """Yield the answer as it is written.
-
-        Ends normally only after Ollama confirmed the answer is complete. An error line or a
-        connection that closes early raises, so a cut-off answer can never pass as a finished one.
-        """
         requested = options or GenerationOptions()
         body: dict[str, object] = {
             "model": model,
@@ -250,7 +236,6 @@ def _stream_chunk(line: str) -> StreamChunk:
 
 
 def _choice_field(schema: bool | dict[str, object]) -> tuple[str, tuple[str, ...]] | None:
-    """The first property of a JSON schema that is a pick from a fixed list of words."""
     properties = schema.get("properties") if isinstance(schema, dict) else None
     if not isinstance(properties, dict):
         return None
@@ -263,12 +248,6 @@ def _choice_field(schema: bool | dict[str, object]) -> tuple[str, tuple[str, ...
 def _choice_probability(
     logprobs: object, choice: tuple[str, tuple[str, ...]] | None
 ) -> float | None:
-    """The share of probability the model gave to the option it picked.
-
-    A small model's own "confidence" number is close to random. The probability of the word it
-    chose is not, so callers can tell a sure answer from a coin toss. ``None`` when the runtime
-    does not report token probabilities (older Ollama versions).
-    """
     if choice is None or not isinstance(logprobs, list):
         return None
     field, options = choice

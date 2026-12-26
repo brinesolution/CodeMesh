@@ -31,7 +31,6 @@ class RouterService:
         return self._router_spec
 
     async def warm_up(self) -> None:
-        """Load the router now. Its first load can outlast the time a message may wait for it."""
         await self.gateway.generate(
             model=self._current_router().model,
             messages=[
@@ -47,14 +46,6 @@ class RouterService:
         recent: list[dict[str, str]] | None = None,
         previous_expert: ExpertRoute | None = None,
     ) -> RouteResult:
-        """Classify ``message``.
-
-        ``recent`` (trimmed prior turns) lets the router resolve follow-ups such as "now explain
-        that"; ``previous_expert`` lets an unsure router keep a clear follow-up on the same
-        specialist instead of flipping on a short, context-free sentence. Both count only for a
-        follow-up. Shown to every message, a chat about code pulled new subjects ("What is 12
-        times 7?") to the coding expert: 61 of 75 right, against 69 when only follow-ups see it.
-        """
         started = time.perf_counter()
         if not _is_followup(message):
             recent = previous_expert = None
@@ -112,7 +103,6 @@ class RouterService:
         evidence = strong_evidence(message)
         adjusted = False
         if evidence is not None:
-            # Context, not a lone word, so it may overrule even a confident router.
             if evidence[0] is not decision.expert:
                 decision = _adjust(
                     decision, evidence[0], "The request itself clearly asks for this specialist."
@@ -172,11 +162,10 @@ _FOLLOWUP_WORDS = re.compile(
 
 
 def _is_followup(message: str) -> bool:
-    """A short message that leans on earlier turns ("now explain that", "do it in Java")."""
     return len(message.split()) <= 14 and bool(_FOLLOWUP_WORDS.search(message))
 
 
-ROUTED_TOKENS = 1500  # the start and the end of a long message are enough to classify it
+ROUTED_TOKENS = 1500
 
 
 def _router_user_prompt(message: str, recent: list[dict[str, str]] | None) -> str:

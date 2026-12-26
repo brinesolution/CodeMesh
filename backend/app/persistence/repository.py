@@ -24,12 +24,10 @@ TITLE_CHARS = 72
 
 
 def title_from(message: str) -> str:
-    """A chat's title from its first message: one line, shortened between words."""
     text = " ".join(message.split())
     if len(text) <= TITLE_CHARS:
         return text or "New chat"
     head = text[:TITLE_CHARS]
-    # A single long word (a link, a path) has no space to cut at.
     return (head.rsplit(" ", 1)[0] if " " in head else head).rstrip(" .,;:-") + "…"
 
 
@@ -60,7 +58,6 @@ class ChatRepository:
             return list(db.scalars(statement))
 
     def check_database(self) -> bool:
-        """Return whether a lightweight database readiness probe succeeds."""
         try:
             with self.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
@@ -87,7 +84,6 @@ class ChatRepository:
         before_created_at: datetime | None = None,
         before_id: int | None = None,
     ) -> tuple[list[ChatMessage], bool]:
-        """Return a chronological page and whether older messages remain."""
         with self.session_factory() as db:
             query = select(ChatMessage).where(ChatMessage.session_id == session_id)
             if before_created_at is not None and before_id is not None:
@@ -122,15 +118,9 @@ class ChatRepository:
     def add_message(
         self, session_id: str, *, replaces: Sequence[int] = (), **fields
     ) -> ChatMessage:
-        """Store a message, removing the ``replaces`` messages in the same transaction.
-
-        A regenerated answer replaces the old one only once the new one is safely stored.
-        """
         with self.session_factory() as db:
             session = db.get(ChatSession, session_id)
             if session is None:
-                # SQLite does not enforce the foreign key here, so without this check a chat
-                # deleted while it is answering would leave an unreachable message behind.
                 raise SessionNotFound("This conversation was deleted.")
             message = ChatMessage(session_id=session_id, **fields)
             db.add(message)
@@ -148,7 +138,6 @@ class ChatRepository:
             return message
 
     def last_turn(self, session_id: str) -> tuple[ChatMessage | None, list[ChatMessage]]:
-        """The newest user message and any answers stored after it (oldest first)."""
         with self.session_factory() as db:
             user_message = db.scalar(
                 select(ChatMessage)
@@ -172,7 +161,6 @@ class ChatRepository:
     def recent_messages(
         self, session_id: str, limit: int, *, before_id: int | None = None
     ) -> list[ChatMessage]:
-        """The newest ``limit`` messages, oldest first, optionally only those before one id."""
         with self.session_factory() as db:
             query = select(ChatMessage).where(ChatMessage.session_id == session_id)
             if before_id is not None:
@@ -194,7 +182,6 @@ class ChatRepository:
             )
 
     def messages_after(self, session_id: str, after_id: int | None) -> list[ChatMessage]:
-        """Messages with id greater than ``after_id`` (all when None), oldest first."""
         with self.session_factory() as db:
             query = select(ChatMessage).where(ChatMessage.session_id == session_id)
             if after_id is not None:
@@ -203,7 +190,6 @@ class ChatRepository:
             return list(db.scalars(ordered))
 
     def count_messages(self, session_id: str, *, through_id: int | None = None) -> int:
-        """Number of messages in a session, optionally only those with id <= ``through_id``."""
         with self.session_factory() as db:
             query = (
                 select(func.count())
@@ -217,10 +203,6 @@ class ChatRepository:
     def message_window(
         self, session_id: str, *, head: int, tail: int
     ) -> tuple[list[ChatMessage], int]:
-        """The first ``head`` and last ``tail`` messages (oldest first) plus the true total.
-
-        Reads at most ``head + tail`` rows however long the session is.
-        """
         total = self.count_messages(session_id)
         if total <= head + tail:
             return self.all_messages(session_id), total
@@ -241,7 +223,6 @@ class ChatRepository:
         return [*first, *last], total
 
     def user_message_contents(self, session_id: str, limit: int = 400) -> list[str]:
-        """Oldest-first contents of the most recent ``limit`` user messages (bounded scan)."""
         with self.session_factory() as db:
             query = (
                 select(ChatMessage.content)
@@ -292,7 +273,6 @@ class ChatRepository:
     def replace_session_context(
         self, session_id: str, *, context: dict[str, object], events: list[dict[str, object]]
     ) -> None:
-        """Replace derived context and its change history together, or change nothing."""
         with self.session_factory() as db:
             if db.get(ChatSession, session_id) is None:
                 raise SessionNotFound("This conversation was deleted.")

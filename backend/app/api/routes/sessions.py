@@ -11,7 +11,6 @@ router = APIRouter(tags=["sessions"])
 
 @router.get("/sessions", response_model=list[SessionSummary])
 def list_sessions(request: Request, limit: int = Query(default=200, ge=1, le=500)):
-    """Most recently updated sessions first, bounded so very long-lived databases stay fast."""
     return request.app.state.repository.list_sessions(limit=limit)
 
 

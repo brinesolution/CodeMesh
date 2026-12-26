@@ -44,8 +44,6 @@ async def test_the_previous_specialist_can_be_unloaded_on_request(error) -> None
 
 
 class Computer:
-    """RAM that grows back when a model is unloaded."""
-
     def __init__(self, free: float, *, gain: float = 0.0) -> None:
         self.free = free
         self.gain = gain
@@ -114,7 +112,7 @@ async def test_low_ram_makes_room_before_another_specialist_loads() -> None:
     computer.free = 3.0
 
     await lifecycle.prepare_specialist("code")
-    assert computer.unloaded == ["chat", "stem"]  # idle ones only: not "code", not the router
+    assert computer.unloaded == ["chat", "stem"]
 
     await lifecycle.prepare_specialist("stem")
     assert computer.unloaded == ["chat", "stem", "code"]

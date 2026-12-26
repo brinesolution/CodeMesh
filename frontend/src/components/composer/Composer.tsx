@@ -19,7 +19,6 @@ export function Composer({ value, mode, isStreaming, disabled = false, onChange,
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
 
-  // Grows with the text; the stylesheet sets the limits.
   useLayoutEffect(() => {
     const field = ref.current;
     if (!field) return;
@@ -28,7 +27,6 @@ export function Composer({ value, mode, isStreaming, disabled = false, onChange,
   }, [value]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter that confirms a word in an input method (Hindi, Japanese, …) is not a send.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!isStreaming) onSend(); }
     if (event.key === "Escape" && isStreaming) { event.preventDefault(); onStop(); }
   };

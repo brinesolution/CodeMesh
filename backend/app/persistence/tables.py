@@ -66,8 +66,6 @@ class SessionContext(Base):
 
 
 class ContextRun(Base):
-    """Safe, bounded metadata describing an assembled specialist context."""
-
     __tablename__ = "context_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -88,8 +86,6 @@ class ContextRun(Base):
 
 
 class MemoryEvent(Base):
-    """Minimal append-only history for meaningful structured-memory changes."""
-
     __tablename__ = "memory_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -106,8 +102,6 @@ class MemoryEvent(Base):
 
 
 class ApplicationSetting(Base):
-    """Small durable key/value store for application-level user preferences."""
-
     __tablename__ = "application_settings"
 
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
@@ -116,8 +110,6 @@ class ApplicationSetting(Base):
 
 
 class MaintenanceRun(Base):
-    """Lifecycle metadata for bounded post-response context maintenance."""
-
     __tablename__ = "maintenance_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

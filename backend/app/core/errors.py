@@ -19,8 +19,6 @@ class GenerationTimeout(CodeMeshError):
 
 
 class GenerationFailed(CodeMeshError):
-    """The model runtime reported an error or stopped before finishing an answer."""
-
     code = "GENERATION_FAILED"
 
 

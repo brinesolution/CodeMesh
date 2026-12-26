@@ -1,5 +1,3 @@
-"""Small, model-agnostic checks for local evaluation reports."""
-
 from __future__ import annotations
 
 import math

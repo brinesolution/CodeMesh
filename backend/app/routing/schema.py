@@ -19,8 +19,6 @@ class RouteDecision(BaseModel):
     @field_validator("reason", mode="before")
     @classmethod
     def _shorten_reason(cls, value: object) -> object:
-        # Small routers often write long explanations. A long (or missing) reason is cosmetic and
-        # must never discard an otherwise valid routing decision.
         text = " ".join(str(value).split()) if value is not None else ""
         if not text:
             return "Router did not give a reason."
@@ -33,7 +31,7 @@ class RouteDecision(BaseModel):
             number = float(value)  # type: ignore[arg-type]
         except (TypeError, ValueError):
             return value
-        if 1.0 < number <= 100.0:  # "95" meaning 95%
+        if 1.0 < number <= 100.0:
             number /= 100.0
         return min(1.0, max(0.0, number))
 

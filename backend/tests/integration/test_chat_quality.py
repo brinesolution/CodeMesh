@@ -14,8 +14,6 @@ ROUTE_CODING = '{"expert":"coding","confidence":1,"reason":"code"}'
 
 
 class ScriptedGateway:
-    """Router/context calls get fixed JSON; each specialist stream replays the next script."""
-
     def __init__(self, scripts: list[list[str]], router_json: str = ROUTE_CODING) -> None:
         self.scripts = scripts
         self.router_json = router_json
@@ -80,7 +78,6 @@ async def test_invalid_python_is_repaired_once_and_replaces_the_streamed_answer(
     assert "fixed automatically" in validation["detail"]
     session = repository.get_session(events[0]["data"]["session_id"])
     assert [m.content for m in session.messages if m.role == "assistant"] == [fixed]
-    # The repair call showed the specialist its own failed answer plus the check result.
     repair_messages = gateway.stream_calls[1][1]
     assert repair_messages[-2] == {"role": "assistant", "content": broken}
     assert "syntax error" in repair_messages[-1]["content"].lower()
@@ -179,7 +176,6 @@ async def test_auto_routing_receives_recent_turns_and_the_previous_specialist(tm
 
 
 async def test_a_new_subject_is_routed_without_the_chat_before_it(tmp_path) -> None:
-    """A chat about code must not pull every later question to the coding expert."""
     gateway = ScriptedGateway([["First answer."], ["Second answer."]])
     orchestrator, _ = _build(tmp_path, gateway)
     first = await _collect(
@@ -206,7 +202,7 @@ async def test_unsure_followup_stays_on_the_previous_specialist(tmp_path) -> Non
     assert result.routing_fallback is True
 
     standalone = await service.route("What is the derivative of x squared over time?")
-    assert standalone.expert is ExpertRoute.STEM  # no previous specialist: the router decides
+    assert standalone.expert is ExpertRoute.STEM
 
 
 async def test_confident_router_is_not_overridden_by_the_sticky_rule(tmp_path) -> None:
@@ -227,7 +223,7 @@ async def test_identical_earlier_message_is_kept_and_only_the_current_prompt_is_
     session = repository.create_session()
     repository.add_message(session.id, role="user", content="yes")
     repository.add_message(session.id, role="assistant", content="Do you want tests?")
-    repository.add_message(session.id, role="user", content="yes")  # the current prompt (same text)
+    repository.add_message(session.id, role="user", content="yes")
     current = repository.recent_messages(session.id, 1)[0]
     analysis = orchestrator._analyze_context(  # noqa: SLF001
         session.id,

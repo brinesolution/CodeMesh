@@ -1,5 +1,3 @@
-"""The user can add, correct and delete what a chat remembers."""
-
 import pytest
 from fastapi.testclient import TestClient
 

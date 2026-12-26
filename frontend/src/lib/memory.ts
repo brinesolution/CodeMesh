@@ -1,6 +1,5 @@
 import type { MemoryItem, MemoryKind, StructuredMemory } from "../api/types";
 
-/** The kinds of note a chat can keep, in the order they are shown everywhere. */
 export const NOTE_KINDS: ReadonlyArray<{ kind: MemoryKind; label: string; one: string }> = [
   { kind: "facts", label: "Facts", one: "Fact" },
   { kind: "decisions", label: "Decisions", one: "Decision" },

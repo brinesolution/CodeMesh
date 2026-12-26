@@ -1,5 +1,3 @@
-"""Small deterministic memory safety net for weak structured Router output."""
-
 import re
 from collections.abc import Iterable, Sequence
 
@@ -30,7 +28,6 @@ _BUDGET = re.compile(
     r"million)\b)?)",
     re.IGNORECASE,
 )
-# Only names of real databases: "my database is not connecting" is a problem, not a decision.
 _DATABASE_NAME = (
     r"(?:mongodb|postgresql|postgres|mysql|sqlite|mariadb|redis|dynamodb|cassandra|firestore|"
     r"firebase|supabase|neo4j|duckdb|couchdb|cockroachdb|clickhouse|elasticsearch|bigquery|"
@@ -68,7 +65,6 @@ _DEADLINE = re.compile(
     rf"(?P<value>{_DATE})",
     re.IGNORECASE,
 )
-# "Our goal is to launch the beta by 15 February", "the app now goes live on 1 March".
 _LAUNCH = re.compile(
     r"\b(?:we|i|our|my|the\s+(?:new\s+|first\s+)?(?:app|application|beta|mvp|version|product|"
     r"project|site|website|game|tool|service|platform|store|shop|launch|release))\b"
@@ -112,7 +108,6 @@ _LANGUAGE_NAME = (
     r"(?P<name>python|javascript|typescript|java|c\+\+|c#|golang|go|rust|kotlin|swift|php|ruby|"
     r"dart)(?:\s*(?P<version>\d+(?:\.\d+)*))?(?![\w+#'’])"
 )
-# A choice for the project. "Write merge sort in Python" is a one-off request and stores nothing.
 _LANGUAGE_CHOICE = re.compile(
     r"\bimplement(?:ation)?\s+(?:the|our|my|everything|it|this|that|all)\b[^.!?]*?\bin\s+"
     rf"{_LANGUAGE_NAME}"
@@ -148,7 +143,6 @@ _TOPIC_PATTERN = re.compile(
 
 
 def infer_project_topic(message: str) -> str | None:
-    """Name the project a user says they are building, e.g. "a weather app" -> "Weather App"."""
     match = _TOPIC_PATTERN.search(message)
     if not match:
         return None
@@ -157,8 +151,6 @@ def infer_project_topic(message: str) -> str | None:
 
 
 def project_label(topic: str | None) -> str:
-    """Goal-sentence wording for a topic: "Projectile Motion Calculator" -> "projectile-motion
-    calculator"; an unknown topic falls back to "current project"."""
     if not topic or not topic.strip():
         return "current project"
     words = topic.lower().split()
@@ -173,14 +165,6 @@ def extract_durable_memory(
     current_topic: str | None = None,
     known_topics: Sequence[str] = (),
 ) -> MemoryUpdate:
-    """Extract only high-confidence, user-stated project state.
-
-    The Router remains the primary extractor. This narrow fallback keeps durable
-    state usable when the required small Router returns a valid but empty JSON
-    object. It intentionally ignores generic coding/conversation requests. Domain-specific
-    rules live in optional packs (``domain_rules``) that only run for a matching topic.
-    """
-
     stated = user_statements(message)
     lowered = stated.lower()
     changes: list[MemoryChange] = []
@@ -301,15 +285,11 @@ def extract_durable_memory(
             )
         )
 
-    # Goal sentences name the *project*, so prefer the stable name (announced in this message, or
-    # the first remembered project topic) over the router's per-turn topic, which wobbles
-    # ("unit tests for projectile motion", "language and gravity changes").
-    # A plain subject such as "Python linked list" is not a project and never names a goal.
     named = topic if topic and topic.lower().split()[-1] in _PROJECT_KINDS else None
     project_topic = introduced_topic or (known_topics[0] if known_topics else None) or named
     label = project_label(project_topic)
     if pack_active:
-        label = PROJECTILE_LABEL  # the domain pack knows what its project is called
+        label = PROJECTILE_LABEL
     goal_explicit = True
     stated_goal = _STATED_GOAL.search(stated)
     if "unit test" in lowered and (stated_goal or "current goal" in lowered):
@@ -323,8 +303,6 @@ def extract_durable_memory(
     elif re.search(
         r"\bimplement\s+(?:the|our|my|everything|it|this|that|all)\b", lowered
     ) and (project_topic or pack_active or "everything we discussed" in lowered):
-        # A bare request to implement something is only a weak goal signal: it may seed a goal
-        # but must never replace an explicitly stated one (see apply_memory_update).
         current_goal = f"Implement the {label}."
         goal_explicit = "everything we discussed" in lowered
 
@@ -337,8 +315,6 @@ def extract_durable_memory(
 
 
 def historical_project_changes(messages: Iterable[str]) -> list[str]:
-    """Return compact change history derived from user-visible project messages."""
-
     message_list = list(messages)
     languages: list[str] = []
     gravities: list[str] = []
@@ -372,8 +348,6 @@ def historical_project_changes(messages: Iterable[str]) -> list[str]:
 
 
 def _project_state_changes(message: str) -> list[MemoryChange]:
-    """Extract explicit, high-confidence project state without guessing prose."""
-
     changes: list[MemoryChange] = []
     codename = _CODENAME.search(message)
     if codename:
@@ -474,7 +448,6 @@ def _gravity_value(message: str) -> str | None:
 
 
 def _implementation_language(message: str) -> str | None:
-    """The language the user chose for the project; the last choice in the message wins."""
     choice: str | None = None
     for match in _LANGUAGE_CHOICE.finditer(message):
         if _NEGATED.search(message[: match.start()]):

@@ -13,8 +13,6 @@ class ModelSpec:
 
 
 class ModelRegistry(Mapping[str, ModelSpec]):
-    """Runtime model assignments shared by routing, experts, and the API."""
-
     _ROLE_SETTINGS = {
         "router": ("router_model", "routing"),
         "conversation": ("chat_model", "expert"),

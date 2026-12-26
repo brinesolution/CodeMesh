@@ -1,5 +1,3 @@
-"""An answer that was cut off must be stored and shown as cut off."""
-
 from app.core.errors import GenerationFailed
 from app.models.gateway import StreamChunk
 

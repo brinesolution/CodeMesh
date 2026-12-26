@@ -14,7 +14,6 @@ function message(id: number): MeshMessage {
   return { id, role: user ? "user" : "assistant", content_preview: `Text of message ${id}`, content_length: 20, created_at: "2026-09-20T10:00:00Z", route: user ? null : "coding", model: user ? null : "qwen2.5-coder:3b", route_confidence: user ? null : 0.9, route_latency_ms: user ? null : 500, is_recent: false, is_current_prompt: false };
 }
 
-/** 20 messages: note `a` came from #3 and replaced an older value, note `b` from #19; the last question was #19. */
 function fixture(changes: Partial<ContextMeshData> = {}, messageCount = 20): ContextMeshData {
   return {
     session: { id: "session-1", title: "Chat", mode: "auto", created_at: "", updated_at: "" },
@@ -65,7 +64,7 @@ describe("buildMeshBoard layout", () => {
     const board = buildMeshBoard(fixture(), { ...options, width: 390 });
     expect(new Set(board.cards.map((card) => card.position.x)).size).toBe(1);
     expect(board.links).toEqual([]);
-    expect(connectedRows(board, fixture(), "memory-a")).toContain("message-3"); // selecting still works
+    expect(connectedRows(board, fixture(), "memory-a")).toContain("message-3");
   });
 
   it("gives the same board for the same data", () => {
@@ -106,7 +105,7 @@ describe("buildMeshBoard content", () => {
     const { rows } = buildMeshBoard(data, options);
     expect(rows.get("gap-1-2")).toMatchObject({ sent: false });
     expect(rows.get("gap-4-10")).toMatchObject({ sent: true });
-    expect(rows.get("message-12")).toMatchObject({ sent: true }); // stands alone between two shown messages
+    expect(rows.get("message-12")).toMatchObject({ sent: true });
   });
 
   it("lists a replaced value under the note that took its place, unless switched off", () => {

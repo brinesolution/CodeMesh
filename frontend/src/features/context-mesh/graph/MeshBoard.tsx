@@ -10,12 +10,9 @@ import { connectedRows, rowPosition, type Board, type MeshRow } from "./boardLay
 interface Props {
   board: Board;
   data: ContextMeshData;
-  /** What to say when the board has no cards. */
   empty: string;
   selected: string | null;
-  /** Changes when the selected row should also be brought into view, as after "Show source". */
   reveal: number;
-  /** The board lays its columns out for this width. */
   onWidth: (width: number) => void;
   onSelect: (row: MeshRow | null) => void;
   onShowAllMessages: () => void;
@@ -50,7 +47,6 @@ function Canvas({ board, data, empty, selected, reveal, onWidth, onSelect, onSho
     return [{ ...link, className: active ? "active" : connected ? "dimmed" : "" }];
   }), [board.links, connected, selected]);
 
-  // Moves only when the row is out of sight, so a click never shifts the board.
   useEffect(() => {
     const target = selected && reveal > 0 ? rowPosition(board, selected) : null;
     if (!target) return;
@@ -58,7 +54,6 @@ function Canvas({ board, data, empty, selected, reveal, onWidth, onSelect, onSho
     const onScreen = target.y * zoom + y;
     if (onScreen < 40 || onScreen > size.height - 40) void setViewport({ x, y: size.height / 2 - target.y * zoom, zoom }, { duration: 200 });
     frameRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected!)}"]`)?.focus({ preventScroll: true });
-    // Only a new request moves the board, not every change of the data behind it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal]);
 
@@ -66,7 +61,6 @@ function Canvas({ board, data, empty, selected, reveal, onWidth, onSelect, onSho
     selected, connected,
     onSelect: (row: MeshRow) => { if (row.kind === "gap") onShowAllMessages(); else onSelect(row.id === selected ? null : row); },
   }), [connected, onSelect, onShowAllMessages, selected]);
-  // Limits that are narrower than the canvas would push the board to its middle.
   const extent: CoordinateExtent | undefined = size.width > 0 ? [[0, 0], [size.width, Math.max(board.height, size.height)]] : undefined;
 
   return (

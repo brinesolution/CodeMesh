@@ -1,7 +1,7 @@
 from app.config import Settings
 
 
-def test_settings_keep_directive_model_stack_and_local_defaults() -> None:
+def test_settings_keep_default_models_and_local_defaults() -> None:
     settings = Settings()
 
     assert settings.ollama_url == "http://127.0.0.1:11434"

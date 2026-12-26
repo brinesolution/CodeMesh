@@ -77,7 +77,7 @@ describe("MemoryContextPanel", () => {
     for (const text of ["Implement input validation.", "Use Java 21.", "The application must work offline.", "Add unit tests.", "projectile motion"]) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getByText("From message #2")).toBeInTheDocument();
     expect(screen.getByText("Covers the chat up to message #12.")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Preferences" })).not.toBeInTheDocument(); // there are none
+    expect(screen.queryByRole("heading", { name: "Preferences" })).not.toBeInTheDocument();
   });
 
   it("corrects a wrong note", async () => {

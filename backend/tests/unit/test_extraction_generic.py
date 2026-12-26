@@ -66,8 +66,6 @@ def test_goal_for_an_unknown_project_stays_neutral() -> None:
 
 
 def test_projectile_rules_stay_active_for_the_session_even_when_the_turn_topic_drifts() -> None:
-    # Live finding: the small router labelled these turns "gravity constant" / "unit testing",
-    # so topic-gated rules skipped them. Remembered session topics keep the pack on.
     message = (
         "Change the gravity constant to 9.80665 m/s² instead of 9.81. The goal now is to add "
         "unit tests. Test 0°, 45°, negative velocity, angle above 90°, and a normal 30 m/s "
@@ -142,8 +140,6 @@ def test_weak_goal_never_replaces_an_explicit_goal_but_can_seed_one(tmp_path) ->
 
 
 def test_goal_names_the_stable_project_not_the_routers_per_turn_topic() -> None:
-    # Live finding: the router's topic drifted to "unit tests for projectile motion calculator"
-    # and produced the goal "Add unit tests for the unit-tests-for-projectile-motion calculator."
     update = extract_durable_memory(
         "The goal now is to add unit tests.",
         current_topic="Unit tests for projectile motion calculator",

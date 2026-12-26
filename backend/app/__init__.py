@@ -1,2 +1,0 @@
-"""CodeMesh backend application package."""
-

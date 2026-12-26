@@ -8,9 +8,7 @@ import { NOTE_KINDS, noteSource } from "../../lib/memory";
 import { useResource } from "../../lib/useResource";
 import { Note, NoteForm } from "./NoteText";
 
-/** What this chat remembers. Everything the models wrote down can be corrected here. */
 export function MemoryContextPanel({ sessionId }: { sessionId: string | null }) {
-  // The key gives each chat its own panel, so an open form never moves to another chat.
   return sessionId
     ? <ChatMemory key={sessionId} sessionId={sessionId} />
     : <p className="panel-empty">Send a first message, and what the chat remembers will appear here.</p>;

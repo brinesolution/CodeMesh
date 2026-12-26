@@ -41,8 +41,6 @@ _CATEGORY_OF_KIND: dict[str, MemoryCategory] = {
 
 
 class ContextIntelligence:
-    """Router-model operations for context decisions and derived memory."""
-
     def __init__(self, gateway: ModelGateway, models: ModelRegistry, settings: Settings) -> None:
         self.gateway = gateway
         self.models = models
@@ -55,18 +53,11 @@ class ContextIntelligence:
         *,
         reference_resolution_enabled: bool = True,
     ) -> ContextAnalysis:
-        """What the request needs from earlier turns, decided from its own words.
-
-        This used to be a router-model call before every answer. It added up to ten seconds, and
-        the default model answered with the empty example from the prompt.
-        """
         reference_detected = reference_resolution_enabled and _has_context_reference(message)
         requires_history = (
             reference_detected or bool(state.summary) or not state.memory.is_empty()
         )
         return ContextAnalysis(
-            # A project the user just announced wins; otherwise the session's topic stays until
-            # the background topic call has looked at this message.
             topic=infer_project_topic(message) or state.current_topic,
             requires_history=requires_history,
             requires_summary=requires_history and bool(state.summary),
@@ -75,9 +66,8 @@ class ContextIntelligence:
         )
 
     async def detect_topic(self, message: str) -> str | None:
-        """A short label for a message that opens or changes the subject, else ``None``."""
         if len(message.split()) < 3 or _has_context_reference(message):
-            return None  # "now explain that" continues the current topic
+            return None
         project = infer_project_topic(message)
         if project:
             return project
@@ -90,11 +80,6 @@ class ContextIntelligence:
         )
 
     async def update_memory(self, user_message: str) -> tuple[MemoryUpdate, float, str, bool]:
-        """Sort the user's own statements into memory; ``fallback=True`` when no call worked.
-
-        The model never writes the note itself. A message with only questions, requests or code
-        costs no model call.
-        """
         model = self.models.get_model("router").model
         started = time.perf_counter()
         deadline = started + self.settings.memory_update_timeout_seconds
@@ -133,11 +118,6 @@ class ContextIntelligence:
         messages: list[str],
         through_message_id: int,
     ) -> tuple[SummaryUpdate, float, str, bool]:
-        """A summary covering ``messages`` as well, or ``fallback=True`` when none was produced.
-
-        A fallback carries the unchanged old summary: the caller must not treat the messages as
-        summarized, otherwise their content would silently disappear from the context.
-        """
         model = self.models.get_model("router").model
         prompt = summary_update_prompt(state, messages, through_message_id)
         started = time.perf_counter()
@@ -183,9 +163,6 @@ class ContextIntelligence:
                     ),
                     timeout=remaining,
                 )
-                # The gateway call is intentionally bounded here rather than at
-                # specialist generation, whose timeout remains the larger Ollama
-                # request budget.
                 if asyncio.get_running_loop().time() > deadline:
                     return None
                 return validator(parse_json_object(result.text))
@@ -211,13 +188,12 @@ _PLACEHOLDER_SUMMARY = re.compile(
 
 
 def _parse_summary_update(payload: object) -> SummaryUpdate:
-    """Accept only a real summary; ``{}``, a blank or the echoed placeholder is a failed call."""
     if not isinstance(payload, dict):
         raise ValueError("Summary update must be an object")
     value = payload.get("summary")
     if value is None:
         texts = [item for item in payload.values() if isinstance(item, str) and item.strip()]
-        value = texts[0] if len(texts) == 1 else None  # right content under another key
+        value = texts[0] if len(texts) == 1 else None
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         value = "\n".join(value)
     if not isinstance(value, str) or not value.strip() or _PLACEHOLDER_SUMMARY.match(value.strip()):
@@ -240,7 +216,6 @@ def _parse_topic(payload: object) -> str:
     return label[:1].upper() + label[1:]
 
 
-# Words that unambiguously point back at the earlier conversation.
 _EXPLICIT_REFERENCE = re.compile(
     r"\b(?:previous|previously|earlier|same|continue|again|accordingly|discussed|decided|"
     r"go back|all three|historical|history|decisions|remaining|as above|the above|mentioned|"
@@ -260,14 +235,6 @@ _SHORT_FOLLOWUP_WORDS = 9
 
 
 def _has_context_reference(message: str) -> bool:
-    """Does the message lean on earlier turns?
-
-    Explicit back-references ("earlier", "we decided", "the function") always count. The bare
-    pronouns it/this/that/those/them only count in a short, single-line follow-up ("now explain
-    that", "do it again", "that should be faster"): in a long message or one carrying its own
-    code they usually refer to something stated in the same message, and counting every such
-    message as a reference needlessly pulls history, summary, and memory into the prompt.
-    """
     lowered = message.lower()
     if _EXPLICIT_REFERENCE.search(lowered):
         return True

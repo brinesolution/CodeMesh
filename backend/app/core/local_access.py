@@ -8,18 +8,6 @@ _READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 class LocalAccessMiddleware:
-    """Keeps web pages from other sites away from the local API.
-
-    The API has no login because it only listens on this computer, but every page open in the
-    browser runs on this computer too. Two checks close that gap:
-
-    * ``Host`` must be a local name. A page can point its own domain at 127.0.0.1 (DNS rebinding)
-      and then read replies as its own; such a request still carries that domain as its host.
-    * A request that changes something must come from the CodeMesh page. A browser sends simple
-      POSTs across sites without asking first, and always labels them with ``Origin``. Programs
-      such as curl send no ``Origin`` and are not affected.
-    """
-
     def __init__(self, app: ASGIApp, hosts: Iterable[str], origins: Iterable[str]) -> None:
         self.app = app
         self.hosts = frozenset(host.lower() for host in hosts)
@@ -47,6 +35,6 @@ class LocalAccessMiddleware:
 
 
 def _without_port(host: str) -> str:
-    if host.startswith("["):  # IPv6, for example [::1]:8000
+    if host.startswith("["):
         return host.partition("]")[0] + "]"
     return host.partition(":")[0]

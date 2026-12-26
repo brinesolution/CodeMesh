@@ -231,11 +231,10 @@ def test_mesh_payload_stays_bounded_for_very_long_sessions(tmp_path) -> None:
 
     assert mesh is not None
     messages_table = next(table for table in mesh.storage.tables if table.name == "messages")
-    assert messages_table.row_count == 400  # the true total is still reported
+    assert messages_table.row_count == 400
     assert len(messages_table.rows) == ContextMeshService._MAX_MESSAGES  # noqa: SLF001
     assert messages_table.truncated is True
     assert len(mesh.messages) <= ContextMeshService._MAX_MESSAGES  # noqa: SLF001
-    # The newest messages are always present; the oldest few stay for orientation.
     ids = [message.id for message in mesh.messages]
     assert ids[-1] == repository.recent_messages(session.id, 1)[0].id
     assert ids[0] == repository.messages_after(session.id, None)[0].id
@@ -334,7 +333,6 @@ def test_timeline_reads_in_the_order_things_happened(tmp_path) -> None:
     answer = repository.add_message(
         session_id, role="assistant", content="...", route="coding", model="qwen2.5-coder:3b"
     )
-    # Stored after the answer, although it describes what was sent before it.
     repository.add_context_run(
         session_id,
         current_message_id=question.id,

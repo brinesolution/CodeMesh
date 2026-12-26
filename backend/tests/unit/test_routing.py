@@ -261,8 +261,6 @@ def test_confidence_is_normalized_instead_of_rejected() -> None:
 
 
 async def test_confident_router_is_not_overridden_by_a_no_keyword_default() -> None:
-    # Held-out style prompt: no science keyword matches, so the rule engine only has its
-    # "general question" default. A confident router saying STEM must be respected.
     gateway = FakeGateway(['{"expert":"stem","confidence":1.0,"reason":"optics"}'])
     settings = Settings()
     service = RouterService(gateway, build_model_registry(settings)["router"], settings)

@@ -9,16 +9,14 @@ from app.context.text import truncate_middle
 from app.persistence.repository import ChatRepository
 from app.persistence.tables import ChatMessage
 
-# Share of the (per-expert) context budget each shared-context section may use. Without caps a
-# long rolling summary could consume the whole budget and leave no room for recent turns.
 SUMMARY_SHARE = 0.35
 MEMORY_SHARE = 0.25
 RECALL_SHARE = 0.20
 MEMORY_CHAR_CEILING = 5000
-RECALL_SCAN_LIMIT = 400  # most recent messages searched for relevant older turns
+RECALL_SCAN_LIMIT = 400
 RECALL_MAX_MESSAGES = 3
 RECALL_MESSAGE_CHARS = 700
-MIN_MESSAGE_CHARS = 800  # per-message cap never drops below this
+MIN_MESSAGE_CHARS = 800
 
 
 def _fit_summary(summary: str, cap: int) -> str:
@@ -32,13 +30,6 @@ def _fit_summary(summary: str, cap: int) -> str:
 
 
 def normalize_dialogue(messages: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Make the history a valid alternating dialogue.
-
-    Failed or interrupted turns leave consecutive same-role messages (for example two user
-    prompts in a row), and a windowed history can start with an assistant reply. Chat templates of
-    many small models expect user/assistant alternation starting with the user, so merge runs of
-    the same role and drop a leading assistant message.
-    """
     merged: list[dict[str, str]] = []
     for message in messages:
         if merged and merged[-1]["role"] == message["role"]:
@@ -105,9 +96,9 @@ class ContextManager:
             )
             memory_cap = min(int(budget * MEMORY_SHARE), MEMORY_CHAR_CEILING, remaining)
             memory_used = 0
-            for item in selected_memory:  # already ranked best-first
+            for item in selected_memory:
                 if memory_used + len(item.text) > memory_cap:
-                    continue  # a long item must not hide shorter, lower-ranked ones
+                    continue
                 bounded_memory.append(item)
                 memory_used += len(item.text)
             remaining -= memory_used
@@ -115,13 +106,10 @@ class ContextManager:
         window = self.context_turns * 2 if intelligence.recent_context_enabled else 0
         current_ids: set[int] = set()
         if current_message_id is not None:
-            # Exact identity: everything before the current prompt. This also leaves out the old
-            # answer to that same prompt while it is being regenerated.
             recent_rows = self.repository.recent_messages(
                 session_id, window, before_id=current_message_id
             )
         else:
-            # One extra row, because the newest one may be the current prompt itself.
             recent_rows = self.repository.recent_messages(session_id, window + 1 if window else 0)
             if (
                 recent_rows
@@ -199,11 +187,6 @@ class ContextManager:
         before_id: int | None,
         cap: int,
     ) -> _Recall:
-        """Older messages (outside the recent window) that look relevant to the current prompt.
-
-        The rolling summary and memory are lossy; this recovers exact details such as a function
-        name, a number, or a decision's wording from earlier in a long conversation.
-        """
         if (
             cap < 200
             or not intelligence.recent_context_enabled
@@ -231,5 +214,5 @@ class ContextManager:
                 continue
             chosen.append(message)
             used += size
-        chosen.sort(key=lambda message: message.id)  # present in conversation order
+        chosen.sort(key=lambda message: message.id)
         return _Recall(chosen, used)

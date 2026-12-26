@@ -15,7 +15,6 @@ function scroller(): HTMLElement {
   return screen.getByTestId("scroller");
 }
 
-/** The content gets a new height, as when code or maths finishes loading. */
 function grow(to: number) {
   height = to;
   act(() => resized());
@@ -40,7 +39,6 @@ describe("useFollowBottom", () => {
     expect(scroller().scrollTop).toBe(1000);
     grow(3000);
     expect(scroller().scrollTop).toBe(3000);
-    // The browser reports the old position after the content grew: that is not the reader scrolling.
     scrollTo(3000 - 400);
     grow(5000);
     fireEvent.scroll(scroller());

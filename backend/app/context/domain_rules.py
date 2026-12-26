@@ -1,28 +1,15 @@
-"""Optional domain rule packs for the deterministic memory safety net.
-
-A pack encodes domain-specific facts and constraints (for example the physics rules of a
-projectile-motion calculator). Packs are only consulted when the session's topic belongs to the
-domain, so their rules can never leak into unrelated conversations. The generic project-state
-extraction lives in ``extraction.py``.
-"""
-
 import re
 from collections.abc import Sequence
 
 from app.context.schemas import MemoryChange
 
 PROJECTILE_TOPIC = "Projectile Motion Calculator"
-PROJECTILE_LABEL = "projectile-motion calculator"  # wording used inside goal sentences
+PROJECTILE_LABEL = "projectile-motion calculator"
 
 
 def projectile_pack_active(
     lowered_message: str, topic: str | None, known_topics: Sequence[str] = ()
 ) -> bool:
-    """True when the session is about a projectile-motion calculator.
-
-    The router's per-turn topic wobbles ("gravity constant", "unit testing"), so activation is
-    sticky: any remembered session topic, not only this turn's, keeps the pack on.
-    """
     if any("projectile" in candidate.lower() for candidate in (topic, *known_topics) if candidate):
         return True
     return "projectile" in lowered_message and (
@@ -39,7 +26,6 @@ def projectile_changes(
     gravity: str | None,
     topic: str | None,
 ) -> list[MemoryChange]:
-    """Domain facts, constraints, and test tasks for a projectile-motion calculator."""
     topic_name = topic or PROJECTILE_TOPIC
     changes: list[MemoryChange] = []
     if gravity:

@@ -5,14 +5,12 @@ import type { MeshStorage } from "../api/types";
 
 const show = (value: unknown): string => (value == null ? "" : typeof value === "string" ? value : JSON.stringify(value));
 
-/** The rows this chat has in the local database. Read only. */
 export function StorageExplorer({ storage }: { storage: MeshStorage }) {
   const [tableName, setTableName] = useState("messages");
   const [rowId, setRowId] = useState<string | null>(null);
   const table = storage.tables.find((item) => item.name === tableName) ?? storage.tables[0];
   if (!table) return <div className="mesh-empty"><h3>Nothing is stored yet</h3></div>;
   const row = table.rows.find((item) => item.id === rowId);
-  // Every row belongs to this chat, so its id would only repeat.
   const columns = Object.keys(table.rows[0]?.values ?? {}).filter((column) => column !== "session_id");
   return (
     <div className="mesh-storage">

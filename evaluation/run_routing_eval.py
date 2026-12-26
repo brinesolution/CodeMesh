@@ -116,7 +116,7 @@ def main() -> int:
                 payload = response.json()
                 predicted = payload.get("expert")
                 error = None
-            except Exception as exc:  # preserve a row so failures are measurable
+            except Exception as exc:
                 predicted = None
                 payload = {}
                 error = str(exc)
@@ -144,7 +144,6 @@ def main() -> int:
     report = {
         "dataset": str(args.dataset),
         **metrics,
-        # Retain the old key for consumers while defining it as final accuracy.
         "accuracy": metrics["final_accuracy"],
         "average_latency_ms": round(statistics.mean(float(row["latency_ms"]) for row in rows), 2)
         if rows

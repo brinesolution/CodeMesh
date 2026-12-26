@@ -2,10 +2,6 @@ import { useEffect, useRef, type RefObject } from "react";
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-/**
- * Modal keyboard lifecycle: moves focus into the dialog, keeps Tab inside it, closes on Escape,
- * and restores focus to whatever opened it. Pass `active=false` while the dialog is not rendered.
- */
 export function useModalFocus(
   dialogRef: RefObject<HTMLElement | null>,
   onClose: () => void,

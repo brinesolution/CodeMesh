@@ -28,7 +28,6 @@ interface Props {
   onClose: () => void;
 }
 
-/** Mounted while it is open, so its panels only load and poll while someone looks at them. */
 export function TelemetryDrawer({ initialTab = "overview", sessionId, lastAnswer, models, onAssignModel, onResetModels, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<DrawerTab>(initialTab);
   const dialogRef = useRef<HTMLElement>(null);

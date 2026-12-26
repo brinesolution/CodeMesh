@@ -9,7 +9,7 @@ export function readThemePreference(): ThemePreference {
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (stored === "light" || stored === "dark") return stored;
-  } catch { /* Use the operating system setting when storage is unavailable. */ }
+  } catch {}
   return "system";
 }
 
@@ -22,7 +22,6 @@ const BROWSER_CHROME_COLOR: Record<EffectiveTheme, string> = { dark: "#171a1f", 
 export function applyTheme(root: HTMLElement, theme: EffectiveTheme): void {
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
-  // Keep the browser/OS chrome in step with the effective palette, not just the OS preference.
   root.ownerDocument.querySelector('meta[name="theme-color"]')?.setAttribute("content", BROWSER_CHROME_COLOR[theme]);
 }
 
@@ -40,12 +39,10 @@ function subscribeToDocumentTheme(onChange: () => void): () => void {
   return () => observer.disconnect();
 }
 
-/** The palette currently on screen, for content that cannot be themed with CSS variables. */
 export function useDocumentTheme(): EffectiveTheme {
   return useSyncExternalStore(subscribeToDocumentTheme, () => (document.documentElement.dataset.theme === "light" ? "light" : "dark"));
 }
 
-/** The user's choice and the theme it leads to. "system" follows the operating system while the page is open. */
 export function useTheme(): { preference: ThemePreference; setPreference: (next: ThemePreference) => void } {
   const [preference, setChoice] = useState<ThemePreference>(readThemePreference);
   const [systemTheme, setSystemTheme] = useState<EffectiveTheme>(readSystemTheme);
@@ -68,7 +65,7 @@ export function useTheme(): { preference: ThemePreference; setPreference: (next:
     try {
       if (next === "system") window.localStorage.removeItem(THEME_STORAGE_KEY);
       else window.localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch { /* Storage is blocked; the choice still applies for this visit. */ }
+    } catch {}
   }, []);
 
   return { preference, setPreference };

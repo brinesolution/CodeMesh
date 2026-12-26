@@ -1,6 +1,6 @@
 param(
-    [string]$RecordPath,      # override the process record (used by scripts\selftest.ps1)
-    [switch]$SkipPortScan     # do not look for CodeMesh listeners on ports 8000/5173
+    [string]$RecordPath,
+    [switch]$SkipPortScan
 )
 
 $ErrorActionPreference = "Continue"
@@ -15,7 +15,6 @@ function Add-ProcessTree {
     if ($ProcessId -le 0 -or -not $ids.Add($ProcessId)) { return }
     Get-CimInstance Win32_Process -Filter "ParentProcessId = $ProcessId" -ErrorAction SilentlyContinue |
         ForEach-Object {
-            # A child cannot predate its parent; if it does, the parent PID was reused.
             $childStart = Get-ProcessStartUtc -ProcessId ([int]$_.ProcessId)
             if ($RootStartUtc -and $childStart -and $childStart -lt $RootStartUtc.AddSeconds(-2)) { return }
             Add-ProcessTree -ProcessId ([int]$_.ProcessId) -RootStartUtc $RootStartUtc
@@ -38,8 +37,6 @@ if (Test-Path $record) {
     }
 }
 
-# Start-Process may leave the actual server child running after its launcher exits.
-# Recover only CodeMesh processes that still own the documented local ports.
 $listeners = if ($SkipPortScan) { @() } else { Get-NetTCPConnection -LocalPort 8000,5173 -State Listen -ErrorAction SilentlyContinue }
 foreach ($connection in $listeners) {
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($connection.OwningProcess)" -ErrorAction SilentlyContinue
@@ -51,6 +48,5 @@ foreach ($connection in $listeners) {
 foreach ($id in $ids | Sort-Object -Descending) {
     Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
 }
-# The record only describes processes we launched; once they are stopped or proven stale it is obsolete.
 if (Test-Path $record) { Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue }
 Write-Host "Stopped $($ids.Count) CodeMesh-owned process(es)$(if ($skipped) { "; left $skipped unrelated process(es) untouched" })." -ForegroundColor Green

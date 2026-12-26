@@ -8,7 +8,6 @@ interface FormProps {
   initial?: string;
   submitLabel?: string;
   busy: boolean;
-  /** Resolves to whether it was saved; a failed save keeps the text in the form. */
   onSubmit: (text: string) => Promise<boolean>;
   onCancel?: () => void;
   children?: React.ReactNode;
@@ -28,7 +27,6 @@ export function NoteForm({ label, initial = "", submitLabel = "Save", busy, onSu
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-          // Closes the form and not the panel around it.
           if (event.key === "Escape" && onCancel) { event.stopPropagation(); onCancel(); }
         }}
       />
@@ -42,7 +40,6 @@ export function NoteForm({ label, initial = "", submitLabel = "Save", busy, onSu
 }
 
 interface NoteProps {
-  /** What the note is, for its buttons: "Edit goal", "Forget Use Java 21." */
   name: string;
   text: string;
   detail?: string;

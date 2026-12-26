@@ -16,7 +16,6 @@ class RecentMessage(BaseModel):
 
 class RouteRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS_CEILING)
-    # The chat before the message, so follow-ups can be tried without creating a chat.
     recent: list[RecentMessage] = Field(default_factory=list, max_length=12)
     previous_expert: ExpertRoute | None = None
 

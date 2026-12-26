@@ -1,5 +1,3 @@
-"""A prompt plus its answer must fit the model's window; Ollama silently cuts the start off."""
-
 import pytest
 
 from app.context.tokens import estimate_messages, estimate_tokens, fit_tokens
@@ -31,7 +29,7 @@ async def test_a_long_coding_chat_with_a_long_prompt_fits(chat_app) -> None:
     _fits(app)
     messages = app.gateway.stream_calls[-1][1]
     assert messages[0]["role"] == "system"
-    assert messages[-1]["content"] == prompt.strip()  # the request itself is never shortened
+    assert messages[-1]["content"] == prompt.strip()
 
 
 async def test_background_is_kept_when_there_is_room(chat_app) -> None:

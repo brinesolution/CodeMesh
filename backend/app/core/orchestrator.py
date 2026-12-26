@@ -43,7 +43,7 @@ from app.validation.stem import validate_stem_response
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTION_TOKENS = 200  # room for the specialist instructions next to the message
+INSTRUCTION_TOKENS = 200
 
 
 class Orchestrator:
@@ -68,8 +68,6 @@ class Orchestrator:
         self.context_intelligence = context_intelligence or ContextIntelligence(
             gateway, models, settings
         )
-        # The router stays resident; never unload it as a "previous specialist" even when the
-        # user assigns the same model to the router and a specialist.
         self.lifecycle = ModelLifecycle(
             gateway,
             protected_models=lambda: {self.models.get_model("router").model},
@@ -105,11 +103,6 @@ class Orchestrator:
         self._maintenance_locks.clear()
 
     async def rebuild_context(self, session_id: str) -> dict[str, object]:
-        """Rebuild derived context from durable raw messages without rewriting them.
-
-        Everything is derived in memory and saved once at the end, so a rebuild that fails or is
-        cancelled leaves the existing memory and summary exactly as they were.
-        """
         if self.repository.get_session(session_id, include_messages=False) is None:
             raise SessionNotFound("Session not found")
         context_settings = self.context_settings.effective(self.context_settings.get())
@@ -128,7 +121,6 @@ class Orchestrator:
         return self.context_memory.context_view(session_id) or {}
 
     def is_rebuilding(self, session_id: str) -> bool:
-        """True while a rebuild is about to replace this session's memory."""
         return session_id in self._rebuilding
 
     async def _cancel_maintenance(self, session_id: str) -> None:
@@ -212,7 +204,6 @@ class Orchestrator:
         user_messages: list[str],
         context_settings: ContextIntelligenceSettings,
     ) -> SessionContextState:
-        """``state`` with the topic of the newest message that names one."""
         if not context_settings.smart_context_analysis_enabled:
             return state
         for content in reversed(user_messages[-3:]):
@@ -226,11 +217,6 @@ class Orchestrator:
     async def stream_chat(
         self, *, message: str, mode: str, session_id: str | None, regenerate: bool = False
     ) -> AsyncIterator[dict[str, object]]:
-        """Run one chat turn, guaranteeing a session never has two answers in flight.
-
-        ``regenerate`` answers the conversation's newest prompt again instead of storing the same
-        prompt twice; the old answer is replaced once the new one is complete.
-        """
         claimed: list[str] = []
         turn = self._run_chat(
             message=message,
@@ -243,28 +229,25 @@ class Orchestrator:
             async for event in turn:
                 yield event
         finally:
-            # Closing explicitly saves a partial answer before the session is free again.
             await turn.aclose()
             for claimed_id in claimed:
                 self._active_streams.discard(claimed_id)
             self._queue_memory_release()
 
     def _queue_memory_release(self) -> None:
-        """After the turn and its maintenance, unload idle models if RAM is running short."""
         if self.settings.min_free_ram_percent <= 0:
             return
         if self._memory_release is not None and not self._memory_release.done():
             return
 
         async def worker() -> None:
-            while self._maintenance_tasks:  # these calls still need the router model
+            while self._maintenance_tasks:
                 await asyncio.wait(list(self._maintenance_tasks.values()))
             await self.lifecycle.release_memory(busy=lambda: bool(self._active_streams))
 
         self._memory_release = asyncio.create_task(worker(), name="codemesh-memory-release")
 
     async def _claim_session(self, session_id: str) -> bool:
-        """Claim the session for one in-flight answer; wait briefly for a winding-down one."""
         deadline = asyncio.get_running_loop().time() + self.settings.session_busy_wait_seconds
         while session_id in self._active_streams:
             if asyncio.get_running_loop().time() >= deadline:
@@ -281,13 +264,11 @@ class Orchestrator:
         model: str | None,
         replaced_ids: list[int],
     ) -> None:
-        """Keep what the user already saw when generation is stopped or fails mid-stream, so the
-        stored conversation (and the next turn's context) matches the screen."""
         text = "".join(parts).strip()
         if not text or route is None:
             return
         if replaced_ids:
-            return  # a regeneration that did not finish leaves the previous answer in place
+            return
         try:
             self.repository.add_message(
                 session_id,
@@ -305,11 +286,8 @@ class Orchestrator:
     def _begin_turn(
         self, session_id: str, message: str, regenerate: bool
     ) -> tuple[ChatMessage, list[int]]:
-        """The stored prompt for this turn plus the ids of any old answers it will replace."""
         if regenerate:
             stored, answers = self.repository.last_turn(session_id)
-            # Reuse the stored prompt only when it really is the one being asked about. If the
-            # first attempt failed before it was saved, this is simply a new prompt.
             if stored is not None and stored.content.strip() == message.strip():
                 return stored, [answer.id for answer in answers]
         return self.repository.add_message(session_id, role="user", content=message), []
@@ -447,7 +425,6 @@ class Orchestrator:
                 visible = think.feed(chunk.text) if chunk.text else ""
                 if visible:
                     if not parts:
-                        # Only now: until the first word the model may still be loading.
                         yield {"type": "status", "data": {"state": "generating"}}
                     parts.append(visible)
                     yield {"type": "token", "data": {"text": visible}}
@@ -467,8 +444,6 @@ class Orchestrator:
                     else "The model returned an empty response. Try again or choose another "
                     "specialist."
                 )
-            # An incomplete answer cannot be judged (half a code block never parses), and a repair
-            # would be cut off at the same place. It is stored and shown as what it is.
             validation = (
                 ValidationResult(
                     "length", "truncated", "The answer stopped at the length limit."
@@ -483,8 +458,6 @@ class Orchestrator:
                 )
                 if repaired:
                     revalidated = self._validate(route, message, repaired)
-                    # Only a rewrite that demonstrably passes the same check may replace what the
-                    # user already read; "nothing to check" is not a pass.
                     if revalidated.status == "valid":
                         answer = repaired
                         validation = ValidationResult(
@@ -506,8 +479,6 @@ class Orchestrator:
                 validation_status=validation.status,
                 replaces=replaced_ids,
             )
-            # The final answer is now stored: a later failure or disconnect (for example while
-            # the closing events are sent) must not save the same text again as "interrupted".
             parts.clear()
             maintenance_run = self.repository.create_maintenance_run(
                 session_id,
@@ -587,9 +558,6 @@ class Orchestrator:
                 },
             }
         except (asyncio.CancelledError, GeneratorExit):
-            # Preserve asyncio cancellation semantics (client disconnect / Stop) instead of
-            # converting it into an application error that would be swallowed as a failure.
-            # GeneratorExit is the same event arriving while a token is being handed over.
             logger.info("generation_cancelled session_id=%s", session_id)
             self._save_interrupted_answer(
                 session_id, parts, streaming_route, streaming_model, replaced_ids
@@ -693,7 +661,7 @@ class Orchestrator:
                             status="cancelled",
                         )
                     raise
-                except Exception as exc:  # keep a maintenance failure off the chat path
+                except Exception as exc:
                     logger.exception("context_maintenance_failed session_id=%s", session_id)
                     result = {
                         "memory_update_latency_ms": 0.0,
@@ -818,7 +786,6 @@ class Orchestrator:
                 )
                 summary_model = model
                 if fallback:
-                    # Leave the boundary where it was: these messages are retried next turn.
                     summary_status = "failed"
                 else:
                     self.context_memory.apply_summary_update(
@@ -846,7 +813,6 @@ class Orchestrator:
         current_message_id: int,
         context_settings: ContextIntelligenceSettings,
     ) -> tuple[list[dict[str, str]] | None, ExpertRoute | None]:
-        """Recent turns and the previous specialist, so follow-ups route to the right expert."""
         if not (
             context_settings.shared_context_enabled and context_settings.recent_context_enabled
         ):
@@ -866,7 +832,6 @@ class Orchestrator:
 
     @property
     def _prompt_tokens(self) -> int:
-        """How much of the window the prompt may use; the rest is kept for the answer."""
         window = self.settings.specialist_num_ctx
         return window - min(self.settings.max_new_tokens, max(512, window // 3))
 
@@ -875,7 +840,6 @@ class Orchestrator:
         if len(message) > limit:
             return f"This message has {len(message):,} characters; the limit is {limit:,}."
         if estimate_tokens(message) + INSTRUCTION_TOKENS > self._prompt_tokens:
-            # Digits, symbols and non-Latin scripts need far more tokens per character.
             return "This message is too long for the local model to read. Please split it up."
         return None
 
@@ -889,7 +853,6 @@ class Orchestrator:
         context_settings: ContextIntelligenceSettings,
         current_message_id: int,
     ) -> tuple[SpecialistContext, list[dict[str, str]]]:
-        """The specialist prompt, with less background when it would not fit the window."""
         limit = expert.context_char_limit
         fixed = estimate_messages(
             [{"content": expert.system_prompt}, {"content": message}]
@@ -919,7 +882,6 @@ class Orchestrator:
         return GenerationOptions(
             temperature=temperature,
             num_ctx=window,
-            # Past the window Ollama would drop the start of the prompt while it is answering.
             num_predict=max(
                 256, min(self.settings.max_new_tokens, window - estimate_messages(messages))
             ),
@@ -934,10 +896,6 @@ class Orchestrator:
         answer: str,
         validation: ValidationResult,
     ) -> str | None:
-        """One bounded retry: show the specialist its own failed answer and the check result.
-
-        Returns the corrected answer, or None when the retry fails or produces nothing.
-        """
         fix = (
             "Put the full corrected code in a single fenced block."
             if validation.kind == "python_syntax"
@@ -955,7 +913,7 @@ class Orchestrator:
             },
         ]
         if estimate_messages(messages) > self._prompt_tokens:
-            return None  # the failed answer does not fit next to the question any more
+            return None
         think = ThinkFilter()
         parts: list[str] = []
         try:
@@ -968,7 +926,7 @@ class Orchestrator:
                     parts.append(think.feed(chunk.text))
                 if chunk.done:
                     if chunk.done_reason == "length":
-                        return None  # half a correction is not a correction
+                        return None
                     break
             parts.append(think.flush())
         except asyncio.CancelledError:

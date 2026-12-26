@@ -12,12 +12,9 @@ router = APIRouter(tags=["chat"])
 
 
 class ChatRequest(BaseModel):
-    # Settings.max_prompt_chars (operator-configurable) is enforced by the orchestrator and
-    # reported as INPUT_TOO_LONG; this ceiling only bounds the payload size.
     message: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS_CEILING)
     mode: str = Field(default="auto", pattern="^(auto|conversation|stem|coding)$")
     session_id: str | None = None
-    # Answer the conversation's newest prompt again, replacing its previous answer.
     regenerate: bool = False
 
 

@@ -7,28 +7,22 @@ import { NOTE_KINDS, noteCount, noteSource } from "../../../lib/memory";
 import { wasPickedByUser } from "../../../lib/routing";
 import type { ContextMeshData, MeshMemoryHistory, MeshMemoryItem, MeshMessage } from "../api/types";
 
-/** Everything the inspector says about a row. */
 export interface RowDetail {
   label: string;
   text: string;
   facts: Array<[label: string, value: string]>;
   sourceMessageId?: number | null;
-  /** Set on rows the user may correct: a stored note, or the goal. */
   editable?: { noteId: string } | "goal";
 }
 
 export interface MeshRow {
   id: string;
   kind: "message" | "gap" | "note" | "replaced" | "goal" | "topics" | "summary" | "sent" | "answer";
-  /** A short bold line above the text. */
   title?: string;
   text: string;
-  /** Shown at the end of the row, such as "#13". */
   tag?: string;
   expert?: Mode;
-  /** How many lines of text the row has room for. */
   lines: number;
-  /** Went along with the latest question. */
   sent?: boolean;
   match?: boolean;
   detail: RowDetail;
@@ -44,17 +38,14 @@ export interface MeshCardData extends Record<string, unknown> {
   note?: string;
   expert?: Mode;
   sections: MeshSection[];
-  /** Shown instead of rows. */
   empty: string;
 }
 
 export type MeshCard = Node<MeshCardData, "card">;
 
-/** `quiet` links only show while one of their ends is selected: drawn all the time they would hide the rest. */
 export type MeshLink = Edge<{ from: string; to: string; quiet: boolean }>;
 
 export interface BoardOptions {
-  /** Width of the visible area; the columns share it, so the text keeps its normal size. */
   width: number;
   search: string;
   matchesOnly: boolean;
@@ -67,12 +58,10 @@ export interface Board {
   links: MeshLink[];
   rows: Map<string, MeshRow>;
   height: number;
-  /** One column below the other, as on a phone. */
   stacked: boolean;
   matches: number;
 }
 
-// The stylesheet uses the same measures, so a card is exactly as high as the layout believes.
 export const HEAD_HEIGHT = 56;
 export const SECTION_HEIGHT = 28;
 export const CARD_PADDING = 8;
@@ -94,7 +83,6 @@ export function cardHeight(card: MeshCardData): number {
   return HEAD_HEIGHT + CARD_PADDING + card.sections.reduce((height, section) => height + (section.label ? SECTION_HEIGHT : 0) + section.rows.reduce((sum, row) => sum + rowHeight(row), 0), 0);
 }
 
-/** Where a row sits on the board, for scrolling to it. */
 export function rowPosition(board: Board, rowId: string): { x: number; y: number } | null {
   for (const card of board.cards) {
     let y = card.position.y + HEAD_HEIGHT;
@@ -138,8 +126,6 @@ export function buildMeshBoard(data: ContextMeshData, options: BoardOptions): Bo
   return { cards: placed, links: stacked ? [] : linkRows(data, rows), rows, height, stacked, matches };
 }
 
-// ---- Cards ----------------------------------------------------------------------------------
-
 function conversationCard(data: ContextMeshData, options: BoardOptions, query: string): MeshCardData {
   const sent = data.latest_context_package;
   const sentIds = new Set(sent ? [...sent.recent_message_ids, sent.current_message_id] : []);
@@ -154,7 +140,6 @@ function conversationCard(data: ContextMeshData, options: BoardOptions, query: s
   const closeGap = () => {
     if (hidden.length === 0) return;
     const [first, last] = [hidden[0]!, hidden[hidden.length - 1]!];
-    // One message takes no more room than the row that would stand for it.
     rows.push(hidden.length === 1 ? messageRow(first, sentIds.has(first.id)) : {
       id: `gap-${first.id}-${last.id}`, kind: "gap", text: `${hidden.length} more messages`, tag: `#${first.id}–${last.id}`, lines: 1, sent: hidden.some((message) => sentIds.has(message.id)),
       detail: { label: "Messages", text: "", facts: [] },
@@ -281,8 +266,6 @@ function answerCard(data: ContextMeshData): MeshCardData {
   return { id: "answer", title: sent.expert_name, note: modelDisplayLabel(sent.model) ?? undefined, expert: asMode(sent.expert), sections: [{ rows }], empty: "" };
 }
 
-// ---- Links and layout -----------------------------------------------------------------------
-
 function linkRows(data: ContextMeshData, rows: Map<string, MeshRow>): MeshLink[] {
   const links: MeshLink[] = [];
   const cardOf = (rowId: string): CardId => {
@@ -293,7 +276,6 @@ function linkRows(data: ContextMeshData, rows: Map<string, MeshRow>): MeshLink[]
     if (!from || !rows.has(from) || !rows.has(to)) return;
     links.push({ id: `${from}>${to}`, source: cardOf(from), sourceHandle: from, target: cardOf(to), targetHandle: to, data: { from, to, quiet } });
   };
-  /** The row that shows a message: its own, or the one standing for the messages around it. */
   const messageRowId = (id: number | null | undefined): string | undefined => {
     if (id == null) return undefined;
     if (rows.has(`message-${id}`)) return `message-${id}`;
@@ -314,14 +296,11 @@ function linkRows(data: ContextMeshData, rows: Map<string, MeshRow>): MeshLink[]
     if (onBoard.has("sent") && onBoard.has("answer")) links.push({ id: "sent>answer", source: "sent", sourceHandle: "bottom", target: "answer", targetHandle: "top", data: { from: "sent", to: "answer", quiet: false } });
     link(messageRowId(sent.response_message_id), "answer", true);
   }
-  // Several hidden messages can share one row; two links between the same rows are one link.
   return [...new Map(links.map((item) => [item.id, item])).values()];
 }
 
-/** Rows directly linked to `rowId`, itself included; for a note also the values it replaced. */
 export function connectedRows(board: Board, data: ContextMeshData, rowId: string): Set<string> {
   const connected = new Set([rowId]);
-  // A stacked board draws no links, but selecting still shows what belongs together.
   for (const { data: ends } of board.stacked ? linkRows(data, board.rows) : board.links) {
     if (ends?.from === rowId) connected.add(ends.to);
     if (ends?.to === rowId) connected.add(ends.from);
@@ -350,7 +329,6 @@ function placeCards(cards: MeshCardData[], width: number, stacked: boolean): { c
   return { cards: placed, height: Math.max(...nextY) - CARD_GAP + margin };
 }
 
-/** A preview without the marks that only make sense once they are rendered. */
 function plainText(markdown: string): string {
   return markdown.replace(/```\w*\s?/g, "").replace(/\*\*|`/g, "").replace(/(^|\s)#{1,6}\s/g, "$1").trim();
 }

@@ -1,5 +1,3 @@
-# Shared helpers for CodeMesh launch/stop/test scripts. Dot-source; do not run directly.
-
 function Get-ProcessStartUtc {
     param([int]$ProcessId)
     $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
@@ -8,12 +6,6 @@ function Get-ProcessStartUtc {
 }
 
 function Test-RecordedProcess {
-    <#
-      True only when the live process with this PID is the one that was recorded.
-      A reused PID always belongs to a process that started after the original
-      one died, so a start-time mismatch (or, for legacy records without a start
-      time, a start after the record was written) means "not ours".
-    #>
     param(
         [int]$ProcessId,
         $RecordedStartUtc,
@@ -33,7 +25,6 @@ function Test-RecordedProcess {
 }
 
 function ConvertTo-ProcessEntry {
-    # Accepts the current {pid,started} shape and the legacy bare-PID shape.
     param($Value)
     if ($null -eq $Value) { return $null }
     if ($Value -is [int] -or $Value -is [long] -or $Value -is [string] -or $Value -is [double]) {
@@ -44,7 +35,6 @@ function ConvertTo-ProcessEntry {
 }
 
 function Wait-ForUrl {
-    # True once the URL answers; false when its process ends first or the time runs out.
     param([string]$Url, [System.Diagnostics.Process]$Process, [int]$TimeoutSeconds = 60)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
@@ -52,7 +42,6 @@ function Wait-ForUrl {
             Invoke-WebRequest -Uri $Url -TimeoutSec 5 -UseBasicParsing | Out-Null
             return $true
         } catch {
-            # An error status is still an answer: the server is up.
             if ($_.Exception.Response) { return $true }
         }
         if ($Process -and $Process.HasExited) { return $false }
@@ -62,7 +51,6 @@ function Wait-ForUrl {
 }
 
 function Invoke-Step {
-    # Run a native command block and fail loudly on a nonzero exit code.
     param([string]$Name, [scriptblock]$Command)
     Write-Host "==> $Name" -ForegroundColor Cyan
     $global:LASTEXITCODE = 0

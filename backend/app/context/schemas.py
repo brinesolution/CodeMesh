@@ -8,8 +8,6 @@ from app.routing.schema import ExpertRoute
 
 
 class ContextIntelligenceSettings(BaseModel):
-    """Stored application-level switches controlling shared context behavior."""
-
     shared_context_enabled: bool = True
     recent_context_enabled: bool = True
     structured_memory_enabled: bool = True
@@ -39,8 +37,6 @@ MemoryChangeCategory = Literal[
 
 
 TOPIC_CHARS = 120
-# Schema ceilings match the highest value each `Settings` limit accepts. The configured limit does
-# the trimming; a lower ceiling here would make a stored record unreadable instead of shorter.
 MEMORY_ITEMS_CEILING = 100
 SUMMARY_CHARS_CEILING = 20000
 
@@ -50,7 +46,6 @@ def _timestamp() -> str:
 
 
 def _clip_topic(value: object) -> object:
-    """A model that writes a sentence as the topic should not invalidate the whole update."""
     return (value.strip()[:TOPIC_CHARS] or None) if isinstance(value, str) else value
 
 
@@ -138,7 +133,6 @@ class MemoryUpdate(BaseModel):
 
     changes: list[MemoryChange] = Field(default_factory=list, max_length=64)
     current_goal: str | None = Field(default=None, max_length=400)
-    # False for a goal inferred from a weak signal; it never replaces an existing goal.
     goal_explicit: bool = True
     memory_worthy: bool = True
 
@@ -180,8 +174,6 @@ class SpecialistContext(BaseModel):
 
     def to_messages(self, system_prompt: str) -> list[dict[str, str]]:
         messages = [{"role": "system", "content": system_prompt}]
-        # Background context (summary, memory, recalled messages) goes into ONE system block ahead
-        # of the dialogue instead of several interleaved system messages.
         blocks: list[str] = []
         if self.summary:
             blocks.append(f"SESSION SUMMARY:\n{self.summary}")
@@ -207,9 +199,6 @@ class SpecialistContext(BaseModel):
                 }
             )
         messages.extend(self.recent_messages)
-        # The goal and the project change history sit directly before the request they apply to.
-        # Measured live: when they were moved to the front of the prompt, a small specialist
-        # stopped using them (a "what changed historically?" answer dropped the language change).
         focus: list[str] = []
         if self.current_goal:
             focus.append(f"CURRENT PROJECT GOAL:\n{self.current_goal}")

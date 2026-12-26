@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 async def _warm_up(router_service: RouterService) -> None:
     try:
         await router_service.warm_up()
-    except Exception as exc:  # Ollama may simply not be running yet
+    except Exception as exc:
         logger.info("router_warm_up_skipped error=%s", exc)
 
 
@@ -88,7 +88,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # Added last, so it runs first.
     app.add_middleware(
         LocalAccessMiddleware, hosts=_names(runtime_settings.allowed_hosts), origins=origins
     )

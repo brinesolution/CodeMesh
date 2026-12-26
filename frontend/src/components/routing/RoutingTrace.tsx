@@ -3,7 +3,6 @@ import { formatMs } from "../../lib/format";
 
 interface Props { route: RouteData; validation?: ValidationData; loadLatency?: number | null; generationLatency?: number | null; }
 
-/** One line: who chose the expert, and how sure the router was. */
 export function routeSummary(route: RouteData): string {
   if (route.mode !== "auto") return "Chosen by you";
   return route.confidence == null ? "Chosen by Auto" : `Chosen by Auto, ${Math.round(route.confidence * 100)}% sure`;

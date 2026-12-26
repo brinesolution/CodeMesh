@@ -8,7 +8,6 @@ export function useContextMesh(sessionId: string | null, open: boolean, refreshK
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
-  // Monotonic ownership token: only the newest request (or a clear/close) may write state.
   const requestIdRef = useRef(0);
 
   const invalidate = useCallback(() => {

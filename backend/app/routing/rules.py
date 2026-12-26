@@ -1,25 +1,11 @@
-"""Keyword evidence that supports the model router.
-
-Two kinds of evidence, kept apart on purpose:
-
-* ``strong_evidence`` needs context, not a single word: a programming language *and* something to
-  build, numbers *and* a calculation, a fact *about this project*. Only this may overrule a
-  confident router.
-* ``weak_evidence`` is a subject word on its own ("pressure", "class", "code"). Such words are often
-  about daily life ("peer pressure", "dress code"), so they only help a router that is unsure or
-  that gave no usable answer.
-"""
-
 import re
 
 from app.routing.schema import ExpertRoute
 
-# Everyday words ("go to class", "vitamin C", "a swift reply") count only with a capital letter.
 _LANGUAGE = (
     r"(?:python|java|javascript|typescript|c\+\+|c#|golang|kotlin|php|perl|matlab|bash|"
     r"powershell|sql|html|css|sympy|numpy|pandas|(?-i:C|Go|Rust|Swift|Ruby|Scala|R|React))"
 )
-# Names that are not everyday words, so naming one is already about software.
 _TOOL = (
     r"(?:javascript|typescript|c\+\+|c#|golang|kotlin|powershell|sql|html|css|json|yaml|regex|"
     r"(?-i:React|Angular|Vue)|node\.?js|django|fastapi|flask|express\.?js|spring boot|numpy|pandas|"
@@ -34,7 +20,6 @@ _ARTIFACT = (
     r"endpoint|handler|middleware|api|library|package|test|tests|loop|snippet|implementation|"
     r"exception|error|bug|stack trace)"
 )
-# Nouns that name a piece of software without needing a language next to them.
 _CLEAR_ARTIFACT = (
     r"(?:source code|(?:bash|shell|sql|python|build|deploy(?:ment)?) script|unit tests?|"
     r"(?:rest|api|http) (?:endpoint|handler|api|client|server)|api (?:endpoint|key|call|response)|"
@@ -64,7 +49,6 @@ _ERROR_NAME = re.compile(
     r"\b(?:[A-Z]\w*(?:Error|Exception)|stack trace|traceback|segfault\w*|segmentation fault)\b"
 )
 _LANGUAGE_WITH_ARTIFACT = re.compile(
-    # "Java method", "Python code", but not "the building code" or "a class reunion".
     rf"(?<![\w.]){_LANGUAGE}(?:\s+\w+)?\s+{_ARTIFACT}s?\b",
     re.IGNORECASE,
 )
@@ -103,7 +87,6 @@ _CALCULATE = re.compile(
 _ASKS_FOR_RESULT = re.compile(
     r"\b(?:how (?:many|much|far|fast|long|high)|find|what is|what's|what are)\b", re.IGNORECASE
 )
-# An equation or an expression with a variable: "3x + 7 = 22", "x^2", "2x with respect to x".
 _EXPRESSION = re.compile(
     r"(?<![\w.])\d*\.?\d*[xyzt]\s*(?:\^|²|³)"
     r"|(?<![\w.])\d+[xyz]\b"
@@ -151,7 +134,6 @@ _DATABASE_WORK = re.compile(
     r"api|connect|connection|driver|error|column|insert|select|file|docker|class)\b",
     re.IGNORECASE,
 )
-# "The app must use React. Create the login page." asks for work; the statement is background.
 _ASKS_TO_BUILD = re.compile(
     r"(?:^|[.;:!\n]\s*|\b(?:please|then|and|to)\s+)(?:write|create|generate|implement|build|debug|"
     r"refactor|fix|show|give|install|run|calculate|solve|explain)\b",
@@ -181,7 +163,6 @@ def _about_code(message: str) -> bool:
 
 
 def _is_calculation(message: str) -> bool:
-    """Numbers (or an equation) together with something to work out from them."""
     has_number = bool(_NUMBER.search(message))
     has_expression = bool(_EXPRESSION.search(message))
     if _PERCENT_OF.search(message) or _AVERAGE_OF_NUMBERS.search(message):
@@ -204,7 +185,6 @@ def _is_calculation(message: str) -> bool:
 
 
 def _is_project_state(message: str) -> bool:
-    """A decision or a question about this project's recorded facts, not a request to build."""
     if _QUANTITY.search(message):
         return False
     if _PROJECT_HISTORY.search(message):
@@ -212,7 +192,6 @@ def _is_project_state(message: str) -> bool:
     if _QUESTION.search(message):
         return False
     if _PROJECT_STATEMENT.search(message):
-        # "The current goal is to add tests" states a goal; only a separate request asks for work.
         return not _ASKS_TO_BUILD.search(message)
     return bool(
         _DATABASE_CHOICE.search(message)
@@ -222,7 +201,6 @@ def _is_project_state(message: str) -> bool:
 
 
 def strong_evidence(message: str) -> tuple[ExpertRoute, str] | None:
-    """Evidence clear enough to overrule a confident router, or ``None``."""
     pasted_code = bool(_CODE_SYNTAX.search(message) or _ERROR_NAME.search(message))
     if pasted_code:
         return ExpertRoute.CODING, "code_syntax"
@@ -253,7 +231,6 @@ _STEM_WORDS = re.compile(
 
 
 def weak_evidence(message: str) -> tuple[ExpertRoute, str] | None:
-    """The subject the words lean towards. Only a tie-breaker."""
     coding = len({word.lower() for word in _CODING_WORDS.findall(message)})
     stem = len({word.lower() for word in _STEM_WORDS.findall(message)})
     if coding and coding >= stem:
@@ -264,7 +241,6 @@ def weak_evidence(message: str) -> tuple[ExpertRoute, str] | None:
 
 
 def rule_route(message: str) -> tuple[ExpertRoute, str]:
-    """The best guess from the words alone, with the name of the rule that made it."""
     return (
         strong_evidence(message)
         or weak_evidence(message)

@@ -219,7 +219,6 @@ describe("App stream ownership", () => {
     mocks.api.getSession.mockRejectedValueOnce(new Error("offline"));
     render(<App />);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Select it again to retry"));
-    // Retrying by selecting the same conversation recovers.
     fireEvent.click(screen.getByRole("button", { name: "First chat" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });

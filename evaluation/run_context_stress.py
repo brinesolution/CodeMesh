@@ -1,8 +1,4 @@
-"""Validate a completed real-UI context stress session.
-
-The prompts are intentionally sent through the browser during acceptance testing.
-This script checks the persisted session afterward; it is not a substitute for UI execution.
-"""
+"""Check a finished 20-turn context stress chat."""
 
 from __future__ import annotations
 

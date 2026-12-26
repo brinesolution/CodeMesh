@@ -1,5 +1,3 @@
-"""Ollama keeps past prompts of every loaded model in RAM, so idle models go when RAM runs short."""
-
 import asyncio
 
 

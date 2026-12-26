@@ -1,14 +1,9 @@
-"""Let the user correct what a chat remembers. Every call returns the updated context."""
-
 from fastapi import APIRouter, HTTPException, Request
 
 from app.context.schemas import GoalEdit, MemoryItemCreate, MemoryItemEdit
 from app.context.service import ContextMemoryService
 
 router = APIRouter(prefix="/sessions/{session_id}/context", tags=["memory"])
-
-# The handlers are ``async`` on purpose: they run between the steps of a background memory update
-# instead of next to them, so neither side can overwrite the other.
 
 
 def _memory(session_id: str, request: Request) -> ContextMemoryService:

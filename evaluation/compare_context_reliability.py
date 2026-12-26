@@ -61,7 +61,7 @@ def validate_report_shapes(baseline: dict[str, Any], candidate: dict[str, Any]) 
     for name in ("route_accuracy", "context_reference_accuracy"):
         value = summary[name]
         if name == "context_reference_accuracy" and value is None:
-            continue  # N/A: the candidate had no context-dependent turns
+            continue
         if not _is_finite_number(value) or not 0 <= value <= 1:
             raise ValueError(f"Candidate summary {name} must be numeric between 0 and 1")
     for name in ("complete_turns", "missing_turns", "errors"):
@@ -80,8 +80,6 @@ def _is_finite_number(value: object) -> bool:
 
 
 def _validate_baseline_turn(turn: object, *, chat_index: int, turn_index: int) -> None:
-    """Every field that feeds a metric is required, so a truncated report cannot pass as a
-    legitimate low-scoring baseline."""
     prefix = f"Baseline chat {chat_index} turn {turn_index}"
     if not isinstance(turn, dict):
         raise ValueError(f"{prefix} must be an object")
@@ -102,7 +100,6 @@ def _validate_baseline_turn(turn: object, *, chat_index: int, turn_index: int) -
     if turn["expected"].get("context_requirements"):
         observation = turn.get("context_observation")
         key = "referenced_required_prior_information"
-        # null = not observed (e.g. the stream failed); it counts as not-successful.
         if not isinstance(observation, dict) or key not in observation or not (
             observation[key] is None or isinstance(observation[key], bool)
         ):
@@ -117,7 +114,6 @@ def _ratio(numerator: int, denominator: int) -> float | None:
 
 
 def baseline_metrics(report: dict[str, Any]) -> dict[str, Any]:
-    """Metrics for a validated baseline. Ratios with an empty denominator are None (N/A)."""
     turns = [turn for chat in report["chats"] for turn in chat.get("turns", [])]
     complete = [
         turn
@@ -147,7 +143,6 @@ def baseline_metrics(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def _delta(candidate: object, baseline: object, *, digits: int | None = 4) -> float | int | None:
-    """Candidate minus baseline; None (N/A) when either side was not measured."""
     if candidate is None or baseline is None:
         return None
     difference = float(candidate) - float(baseline)
