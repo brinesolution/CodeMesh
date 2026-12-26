@@ -178,6 +178,23 @@ async def test_auto_routing_receives_recent_turns_and_the_previous_specialist(tm
     assert second_router_prompt.endswith("Now explain that.")
 
 
+async def test_a_new_subject_is_routed_without_the_chat_before_it(tmp_path) -> None:
+    """A chat about code must not pull every later question to the coding expert."""
+    gateway = ScriptedGateway([["First answer."], ["Second answer."]])
+    orchestrator, _ = _build(tmp_path, gateway)
+    first = await _collect(
+        orchestrator, message="Write a Python add function.", mode="auto", session_id=None
+    )
+    calls_before = len(gateway.generate_messages)
+    question = "Which cities in Italy are worth a visit?"
+    await _collect(
+        orchestrator, message=question, mode="auto", session_id=first[0]["data"]["session_id"]
+    )
+
+    router_prompt = gateway.generate_messages[calls_before][-1]["content"]
+    assert router_prompt == question
+
+
 async def test_unsure_followup_stays_on_the_previous_specialist(tmp_path) -> None:
     unsure_stem = '{"expert":"stem","confidence":0.2,"reason":"maybe math"}'
     gateway = ScriptedGateway([["ok"]], router_json=unsure_stem)

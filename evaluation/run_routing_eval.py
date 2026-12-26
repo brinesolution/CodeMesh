@@ -83,7 +83,8 @@ def main() -> int:
         "--dataset",
         type=Path,
         default=Path(__file__).with_name("routing_cases.json"),
-        help="One labeled dataset to evaluate (for example routing_heldout_cases.json)",
+        help="One labeled dataset to evaluate (for example routing_heldout_cases.json or "
+        "routing_inchat_cases.json)",
     )
     parser.add_argument("--min-accuracy", type=float, default=0.85)
     parser.add_argument("--output", default="evaluation/reports/routing_latest.json")
@@ -103,7 +104,14 @@ def main() -> int:
         for index, case in enumerate(cases, start=1):
             started = time.perf_counter()
             try:
-                response = client.post("/api/v1/route", json={"message": case["prompt"]})
+                response = client.post(
+                    "/api/v1/route",
+                    json={
+                        "message": case["prompt"],
+                        "recent": case.get("recent", []),
+                        "previous_expert": case.get("previous_expert"),
+                    },
+                )
                 response.raise_for_status()
                 payload = response.json()
                 predicted = payload.get("expert")

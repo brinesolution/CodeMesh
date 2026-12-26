@@ -258,6 +258,17 @@ def test_heldout_routing_cases_are_disjoint_from_default_cases() -> None:
     assert load_routing_dataset(root / "routing_heldout_cases.json")
 
 
+def test_cases_inside_a_chat_carry_the_chat_and_do_not_reuse_tuned_prompts() -> None:
+    root = Path(__file__).parent
+    cases = load_routing_dataset(root / "routing_inchat_cases.json")
+    tuned = {case["prompt"] for case in load_routing_dataset(root / "routing_cases.json")}
+    assert len(cases) >= 40
+    assert tuned.isdisjoint(case["prompt"] for case in cases)
+    for case in cases:
+        assert [item["role"] for item in case["recent"]] == ["user", "assistant"]
+        assert case["previous_expert"] in {"conversation", "stem", "coding"}
+
+
 def test_heldout_stem_cases_do_not_reuse_known_training_patterns() -> None:
     root = Path(__file__).parent
     heldout = json.loads((root / "routing_heldout_cases.json").read_text(encoding="utf-8"))
